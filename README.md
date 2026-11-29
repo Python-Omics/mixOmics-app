@@ -4,8 +4,6 @@ Pythomics es un port a Python de la librería `mixOmics` (R/Bioconductor) para i
 
 En versiones futuras, y solo con consentimiento explícito, se podrán consultar APIs biológicas públicas (UniProt, MyGene...) y servicios de LLM para funcionalidades adicionales que ayuden a apoyar el proceso de análisis, pero siempre enviando únicamente identificadores genéricos y métricas agregadas.
 
----
-
 ## Requisitos
 
 | Requisito |
@@ -40,14 +38,10 @@ npm run dev
 
 El comando hace, en orden:
 
-1. **`npm run setup`** — prepara la máquina: crea el `.env` con el token
-   compartido, instala las dependencias del frontend y baja el binario de
-   Electron (npm ≥ 11.19 bloquea su `postinstall`, así que hay que hacerlo a
-   mano).
-2. **`docker compose up -d --wait backend`** — levanta el backend con R y
-   mixOmics y **espera a que esté healthy**. La primera vez compila la
-   imagen: ~13 min.
-3. **La app de escritorio** — el launcher lee el `.env` y abre la ventana.
+1. **`npm run setup`**: prepara entorno y dependencias.
+2. **`docker compose up -d --wait backend`**: levanta el backend. La primera vez 
+compila la imagen: ~13 min.
+3. **La app de escritorio**: launcher lee entorno y abre la ventana.
 
 ## Qué hace la app hoy
 
@@ -69,7 +63,7 @@ Tres secciones:
   orden canónico del primer bloque, con el reporte de las descartadas por
   bloque. El usuario la confirma; sin esa confirmación el modelo no se puede
   encolar.
-- **Modelo**: PCA o DIABLO, cantidad de componentes y variable de clase.
+- **Modelo**: PCA o DIABLO (por ahora), cantidad de componentes y variable de clase.
 
 ### 3. Resultados
 
