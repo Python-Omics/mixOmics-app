@@ -4,6 +4,8 @@ Pythomics es un port a Python de la librería `mixOmics` (R/Bioconductor) para i
 
 En versiones futuras, y solo con consentimiento explícito, se podrán consultar APIs biológicas públicas (UniProt, MyGene...) y servicios de LLM para funcionalidades adicionales que ayuden a apoyar el proceso de análisis, pero siempre enviando únicamente identificadores genéricos y métricas agregadas.
 
+![Vista previa de la app](preview.png)
+
 ## Requisitos
 
 | Requisito |
