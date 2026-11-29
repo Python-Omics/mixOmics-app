@@ -1,0 +1,42 @@
+# Contexto de build de la imagen del backend.
+#
+# El contexto es la raíz de mixOmics-app. Sin este archivo el contexto pesa
+# 1.1 GB (node_modules 401M + .venv 560M) y se manda entero en cada build.
+#
+# La librería `omics/` NO se ignora: entra por contexto nombrado de BuildKit
+# (`--build-context omics=../omics`) y este archivo no aplica a ese contexto.
+
+# Dependencias instaladas
+frontend/node_modules/
+backend/.venv/
+.venv/
+_venv/
+
+# Artefactos de build y de test
+frontend/dist/
+frontend/coverage/
+frontend/test-results/
+frontend/playwright-report/
+backend/.pytest_cache/
+backend/data/
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/*.egg-info/
+
+# VCS y sistema
+.git/
+.gitignore
+.github/
+
+# Documentación de trabajo y salidas locales que la imagen no necesita
+odd/
+design/
+tutorial_outputs/
+scripts/
+pythomics_tutorial.py
+
+# Archivos sueltos de cobertura
+.coverage
+coverage.xml
+.pytest_cache/

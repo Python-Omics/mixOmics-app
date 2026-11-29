@@ -10,6 +10,12 @@
  *   - Capturar stdout/stderr, escribirlos a un archivo de log
  *     y emitirlos vía EventEmitter para que la UI los muestre.
  *   - Cleanup en stop() con SIGTERM y fallback SIGKILL.
+ *
+ * Modo externo (opt-in): con `external: true` el manager NO spawnea nada.
+ * El backend ya está levantado en otra parte (por ejemplo, el contenedor
+ * de desarrollo) y la app solo lo espera y le habla. En ese modo no hay
+ * subproceso, no hay log propio, y `stop()` es un no-op: el backend no es
+ * de la app y no lo puede apagar.
  */
 
 const { spawn } = require('node:child_process');
@@ -40,6 +46,12 @@ class BackendManager extends EventEmitter {
    *   desarrollo eso deja los logs de uvicorn a la vista, mezclados con los
    *   de Vite. En producción no hay terminal, así que la salida se captura
    *   por un pipe: se escribe en el archivo de log y se emite por IPC.
+   * @param {boolean} [opts.external=false] - si es true, el backend es
+   *   externo: no se spawnea, no se rota el log y `stop()` no hace nada.
+   *   Solo espera a que `/v1/health` del URL externo responda.
+   * @param {string|null} [opts.externalUrl=null] - URL base del backend
+   *   externo (por ejemplo `http://backend:8501`). Solo se usa con
+   *   `external: true`.
    */
   /**
    * Rota el archivo de log si supera el tope de tamaño.
@@ -74,7 +86,16 @@ class BackendManager extends EventEmitter {
     }
   }
 
-  constructor({ backendDir, port = 8501, userDataDir, dataDir, apiToken, inheritStdio = false }) {
+  constructor({
+    backendDir,
+    port = 8501,
+    userDataDir,
+    dataDir,
+    apiToken,
+    inheritStdio = false,
+    external = false,
+    externalUrl = null,
+  }) {
     super();
     this.backendDir = backendDir;
     this.port = port;
@@ -82,9 +103,17 @@ class BackendManager extends EventEmitter {
     this.dataDir = dataDir ?? path.join(userDataDir, 'data');
     this.apiToken = apiToken;
     this.inheritStdio = inheritStdio;
+    this.external = external;
+    this.externalUrl = externalUrl;
     this.logPath = path.join(userDataDir, 'backend.log');
     /** @type {import('node:child_process').ChildProcess | null} */
     this.process = null;
+    /**
+     * Estado del backend externo: true cuando `/v1/health` del URL externo
+     * respondió 200. En modo local siempre es false (el estado real está
+     * en `this.process`).
+     */
+    this.externalReady = false;
     this.startError = null;
   }
 
@@ -112,6 +141,12 @@ class BackendManager extends EventEmitter {
    * @param {number} [opts.timeoutMs=30000]
    */
   async start({ timeoutMs = 30000 } = {}) {
+    // Modo externo: no hay subproceso que spawnear. Solo se espera a que
+    // el backend de afuera esté listo.
+    if (this.external) {
+      return this._startExternal({ timeoutMs });
+    }
+
     if (this.process) {
       throw new Error('El backend ya está en ejecución');
     }
@@ -205,6 +240,48 @@ class BackendManager extends EventEmitter {
     }
   }
 
+  /**
+   * Modo externo: espera a que el backend externo esté listo.
+   *
+   * No se spawnea nada, no se crea el archivo de log y no se rota: el
+   * backend de afuera no es de la app, y su salida no es nuestra.
+   *
+   * @param {object} opts
+   * @param {number} opts.timeoutMs
+   * @returns {Promise<void>}
+   */
+  async _startExternal({ timeoutMs }) {
+    if (!this.externalUrl) {
+      const err = new Error(
+        'Modo externo: falta la URL del backend externo (PYTHOMICS_BACKEND_URL)',
+      );
+      this.startError = err.message;
+      this.emit('error', { message: err.message });
+      throw err;
+    }
+
+    this.emit('log', {
+      stream: 'system',
+      text: `[manager] Backend externo: ${this.externalUrl}\n`,
+      timestamp: Date.now(),
+    });
+
+    try {
+      await this.waitForReady({ timeoutMs });
+    } catch (err) {
+      this.startError = err.message;
+      this.emit('error', { message: err.message });
+      throw err;
+    }
+
+    this.externalReady = true;
+    this.emit('log', {
+      stream: 'system',
+      text: `[manager] Backend externo listo: ${this.externalUrl}\n`,
+      timestamp: Date.now(),
+    });
+  }
+
   _handleStream(stream, chunk, logStream) {
     const text = chunk.toString();
     logStream.write(text);
@@ -212,31 +289,52 @@ class BackendManager extends EventEmitter {
   }
 
   /**
-   * Polling a http://127.0.0.1:{port}/v1/health hasta 200 o timeout.
+   * Polling a /v1/health hasta 200 o timeout.
+   *
+   * En modo externo el polling va contra la URL externa (por ejemplo
+   * `http://backend:8501`); en modo local, contra el backend propio en
+   * 127.0.0.1.
    */
   waitForReady({ timeoutMs = 30000, intervalMs = 250 } = {}) {
     const start = Date.now();
+    const base = this.external
+      ? String(this.externalUrl)
+      : `http://127.0.0.1:${this.port}`;
+    const url = `${base.replace(/\/+$/, '')}/v1/health`;
+
+    // La URL se valida antes de arrancar el polling: un `http.get` con una
+    // URL inválida tira de forma sincrónica, y dentro del `setTimeout` eso
+    // sería una excepción sin capturar.
+    let destino;
+    try {
+      destino = new URL(url);
+    } catch {
+      return Promise.reject(new Error(`URL de backend inválida: ${url}`));
+    }
 
     return new Promise((resolve, reject) => {
       const tryOnce = () => {
-        if (this.process === null && !this.startError) {
+        // El subproceso propio puede morir antes de estar listo: en ese
+        // caso no hay sentido seguir esperando. En modo externo no hay
+        // subproceso, así que el chequeo no aplica.
+        if (!this.external && this.process === null && !this.startError) {
           return reject(new Error('El subproceso del backend terminó antes de estar listo'));
         }
 
         if (Date.now() - start > timeoutMs) {
           return reject(new Error(
-            `Backend no respondió en ${timeoutMs}ms (http://127.0.0.1:${this.port}/v1/health). ` +
-            (this.inheritStdio
-              ? 'Sus logs están en esta terminal.'
-              : `Revisá el log en: ${this.logPath}`),
+            `Backend no respondió en ${timeoutMs}ms (${url}). ` +
+            (this.external
+              ? 'Revisá que el backend externo esté levantado y que el token coincida.'
+              : (this.inheritStdio
+                ? 'Sus logs están en esta terminal.'
+                : `Revisá el log en: ${this.logPath}`)),
           ));
         }
 
         const req = http.get(
+          destino,
           {
-            hostname: '127.0.0.1',
-            port: this.port,
-            path: '/v1/health',
             timeout: 1000,
             headers: { 'X-Pythomics-Token': this.apiToken },
           },
@@ -255,8 +353,14 @@ class BackendManager extends EventEmitter {
 
   /**
    * Mata el subproceso. SIGTERM primero, SIGKILL si no responde.
+   *
+   * En modo externo no hay nada que matar: el backend no es de la app (lo
+   * para quien lo levantó, por ejemplo `docker compose down`). Es un
+   * no-op a propósito.
    */
   async stop({ timeoutMs = 5000 } = {}) {
+    if (this.external) return;
+
     if (!this.process) return;
 
     const proc = this.process;

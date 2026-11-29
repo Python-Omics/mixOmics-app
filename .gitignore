@@ -246,3 +246,4 @@ odd/
 tutorial_outputs/
 *.csv
 design/
+node_modules/

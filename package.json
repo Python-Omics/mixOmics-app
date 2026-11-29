@@ -1,0 +1,29 @@
+{
+  "name": "pythomics-dev",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Tareas del entorno de desarrollo en contenedores de Pythomics. El backend, las suites y el smoke corren en Docker; el frontend (Electron) corre en el host porque necesita una ventana real.",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "engines": {
+    "node": ">=20.10"
+  },
+  "scripts": {
+    "up": "docker compose up -d --wait backend",
+    "down": "docker compose down",
+    "logs": "docker compose logs -f",
+    "status": "docker compose ps",
+    "token": "node scripts/docker-token.mjs",
+    "setup": "node scripts/setup.mjs",
+    "build": "docker compose build",
+    "shell": "docker compose exec backend bash",
+    "dev": "npm run setup && docker compose up -d --wait backend && node scripts/run-electron.mjs",
+    "dev:electron": "node scripts/run-electron.mjs",
+    "smoke:image": "docker buildx build --build-context omics=../omics -f docker/backend.Dockerfile --target base -t pythomics-backend:base --load . && docker buildx build -f docker/smoke.Dockerfile -t pythomics-smoke:dev --load .",
+    "test": "npm run test:backend && npm run test:e2e && npm run test:smoke",
+    "test:backend": "docker compose --profile test run --rm backend-tests",
+    "test:library": "docker compose --profile test run --rm library-tests",
+    "test:e2e": "docker compose --profile test run --rm e2e",
+    "test:smoke": "docker compose --profile test run --rm smoke"
+  }
+}

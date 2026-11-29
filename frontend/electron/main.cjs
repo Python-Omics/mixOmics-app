@@ -14,6 +14,13 @@
  * Frontera de seguridad: el renderer NUNCA habla con el puerto del backend.
  * Todo pasa por el puente IPC, y el token compartido vive acá (en el
  * proceso main), nunca en el renderer.
+ *
+ * Backend externo (opt-in): con `PYTHOMICS_BACKEND_URL` la app NO spawnea
+ * su propio backend y usa el que ya está levantado (por ejemplo, el del
+ * contenedor de desarrollo). Con `PYTHOMICS_API_TOKEN` el token viene del
+ * entorno en vez de generarse: tiene que ser el mismo que usa ese backend.
+ * Sin ninguna de las dos, el comportamiento es el de siempre: backend
+ * propio en 127.0.0.1:8501, con su log y su propio token.
  */
 
 const { app, BrowserWindow, ipcMain, shell, dialog, protocol, net } = require('electron');
@@ -28,6 +35,35 @@ const { BackendManager } = require('./backend.cjs');
 const isDev = process.env.PYTHOMICS_DEV === '1';
 const BACKEND_PORT = 8501;
 
+// Backend externo: si está definido, la app NO spawnea su propio backend y
+// usa este en su lugar. Es lo que permite desarrollar contra el backend que
+// corre en el contenedor (docker compose up).
+const BACKEND_URL_EXTERNO = process.env.PYTHOMICS_BACKEND_URL || null;
+// La barra final se normaliza: la URL se concatena con rutas que ya
+// empiezan con `/` (`${BACKEND_URL}/v1/health`).
+const BACKEND_URL = (
+  BACKEND_URL_EXTERNO || `http://127.0.0.1:${BACKEND_PORT}`
+).replace(/\/+$/, '');
+const MODO_EXTERNO = BACKEND_URL_EXTERNO !== null;
+
+/**
+ * Puerto efectivo del backend: el del externo si lo hay, si no el local.
+ *
+ * @param {string} url
+ * @returns {number}
+ */
+function puertoDe(url) {
+  try {
+    const u = new URL(url);
+    if (u.port) return Number(u.port);
+    return u.protocol === 'https:' ? 443 : 80;
+  } catch {
+    return BACKEND_PORT;
+  }
+}
+
+const BACKEND_PUERTO = MODO_EXTERNO ? puertoDe(BACKEND_URL) : BACKEND_PORT;
+
 /**
  * Token compartido con el backend local.
  *
@@ -39,8 +75,14 @@ const BACKEND_PORT = 8501;
  * el backend no responde con headers CORS), asi que no puede escribir.
  *
  * El token se pasa al backend por entorno: nunca viaja por la red.
+ *
+ * `PYTHOMICS_API_TOKEN` existe para el modo externo: el backend de
+ * afuera (el del contenedor) ya tiene su token y el Electron del host
+ * tiene que usar EL MISMO valor. Sin esa variable —el caso por defecto—
+ * se genera uno propio, como siempre.
  */
-const API_TOKEN = crypto.randomBytes(32).toString('hex');
+const API_TOKEN =
+  process.env.PYTHOMICS_API_TOKEN || crypto.randomBytes(32).toString('hex');
 
 /**
  * Valida un identificador de job antes de construir una URL con él.
@@ -229,12 +271,22 @@ async function checkFigureChannel() {
 async function checkFigureRoundTrip() {
   const listo = await esperarBackend(60);
   if (!listo) {
+    if (MODO_EXTERNO) {
+      // En modo externo el backend tiene que estar: está en otra parte por
+      // decisión explícita, así que que no responda (o que el token no
+      // coincida) NO es una comprobación que se pueda omitir: el round-trip
+      // de la figura no se puede completar.
+      console.error(
+        '[smoke] el backend externo no respondió: el round-trip de la figura no se puede completar',
+      );
+      return 'fail';
+    }
     console.error('[smoke] el backend no respondió: no se prueba la figura');
     return 'skip';
   }
 
   const headers = { 'X-Pythomics-Token': API_TOKEN };
-  const base = `http://127.0.0.1:${BACKEND_PORT}`;
+  const base = BACKEND_URL;
 
   // 1) Un bloque mínimo, subido desde un directorio temporal.
   const temporal = fs.mkdtempSync(path.join(os.tmpdir(), 'pythomics-figura-'));
@@ -427,7 +479,7 @@ async function limpiarPrueba(base, headers, idReceta, jobId) {
 async function esperarBackend(intentos) {
   for (let i = 0; i < intentos; i += 1) {
     try {
-      const res = await fetch(`http://127.0.0.1:${BACKEND_PORT}/v1/health`, {
+      const res = await fetch(`${BACKEND_URL}/v1/health`, {
         headers: { 'X-Pythomics-Token': API_TOKEN },
       });
       if (res.ok) return true;
@@ -646,14 +698,28 @@ function setupIpc() {
   });
 
   ipcMain.handle('backend:status', () => ({
-    running: backend ? backend.process !== null : false,
-    port: BACKEND_PORT,
+    // En modo externo no hay subproceso: el estado real está en
+    // `externalReady` (el health del backend de afuera respondió 200).
+    running: backend ? backend.process !== null || backend.externalReady : false,
+    port: BACKEND_PUERTO,
     logPath: backend ? backend.logPath : null,
     startError: backend ? backend.startError : null,
   }));
 
   ipcMain.handle('backend:restart', async () => {
     if (!backend) return { ok: false, error: 'Backend no inicializado' };
+    // En modo externo el backend no es de la app: no lo spawnea la app, y
+    // la app no debería invocar Docker. Lo levanta y lo apaga quien lo
+    // levantó.
+    if (MODO_EXTERNO) {
+      return {
+        ok: false,
+        error:
+          'El backend externo no se puede reiniciar desde la app: no es un ' +
+          'proceso de Pythomics. Reiniciá el contenedor del backend ' +
+          '(docker compose restart backend).',
+      };
+    }
     await backend.stop();
     try {
       await backend.start();
@@ -669,7 +735,7 @@ function setupIpc() {
     const apiPath = (payload && payload.path) || '/';
     const body = payload ? payload.body : undefined;
 
-    const url = `http://127.0.0.1:${BACKEND_PORT}${apiPath}`;
+    const url = `${BACKEND_URL}${apiPath}`;
     const init = {
       method,
       headers: {
@@ -704,7 +770,7 @@ function setupIpc() {
 
     // El canal de subida tiene un único destino: la ingesta de archivos.
     const apiPath = '/v1/archivos/';
-    const url = `http://127.0.0.1:${BACKEND_PORT}${apiPath}`;
+    const url = `${BACKEND_URL}${apiPath}`;
     try {
       const form = new FormData();
       // El MIME se deriva de la extensión: el dropzone acepta .csv y .tsv
@@ -760,8 +826,8 @@ function setupIpc() {
     }
 
     const url =
-      `http://127.0.0.1:${BACKEND_PORT}` +
-      `/v1/files/${encodeURIComponent(jobId)}/${encodeURIComponent(name)}.png`;
+      `${BACKEND_URL}/v1/files/` +
+      `${encodeURIComponent(jobId)}/${encodeURIComponent(name)}.png`;
 
     try {
       const res = await fetch(url, {
@@ -812,7 +878,7 @@ app.whenReady().then(() => {
 
   backend = new BackendManager({
     backendDir,
-    port: BACKEND_PORT,
+    port: BACKEND_PUERTO,
     userDataDir,
     dataDir,
     apiToken: API_TOKEN,
@@ -820,6 +886,12 @@ app.whenReady().then(() => {
     // esta terminal, mezclados con los de Vite. En producción no hay
     // terminal: la salida se captura y queda en el archivo de log.
     inheritStdio: isDev,
+    // Modo externo (opt-in por entorno): la app NO spawnea su propio
+    // backend, usa el que ya está levantado (por ejemplo, el contenedor
+    // de desarrollo). Sin estas variables, el comportamiento es el de
+    // siempre: backend propio en 127.0.0.1:8501.
+    external: MODO_EXTERNO,
+    externalUrl: MODO_EXTERNO ? BACKEND_URL : null,
   });
 
   setupIpc();

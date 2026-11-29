@@ -1,0 +1,204 @@
+# Pythomics — entorno de desarrollo en contenedores.
+#
+#   docker compose up -d backend frontend     → backend con R + mixOmics, y Vite
+#   docker compose logs -f backend             → ver la salida del backend
+#   docker compose --profile test run --rm backend-tests
+#
+# Los comandos se corren DESDE LA RAÍZ del repo (mixOmics-app/), que es donde
+# Compose busca el archivo de variables.
+#
+#
+# ── Antes de la primera vez ────────────────────────────────────────────────
+#
+#   cp docker/env.example .env
+#   # y poné un token real:  openssl rand -hex 32
+#
+# Sin PYTHOMICS_API_TOKEN el Compose NO arranca: es a propósito (ver abajo).
+#
+#
+# ── El token ───────────────────────────────────────────────────────────────
+#
+# `backend/app/api.py:83` aplica `require_token` a TODAS las rutas, health
+# incluida. El token lo genera el proceso Electron al arrancar y viaja por la
+# variable de entorno; en el contenedor lo pone el Compose. Es la misma
+# barrera de siempre: sin ella, cualquier página web abierta por el usuario
+# podría escribirle al backend local (RNF-S-3, RB-9).
+#
+# El MISMO valor tiene que usar el Electron del host cuando corra en modo
+# externo (PYTHOMICS_BACKEND_URL), así que vive en `.env` y no en el compose.
+#
+#
+# ── Por qué los puertos se publican en 127.0.0.1 ───────────────────────────
+#
+# El backend dentro del contenedor escucha en 0.0.0.0 (si no, no es
+# alcanzable desde afuera), pero en el host se publica solo en loopback: los
+# datos crudos nunca salen de la máquina (RB-9).
+#
+#
+# ── Sobre los volúmenes de código ─────────────────────────────────────────
+#
+# El backend y la librería se montan desde el host para que los cambios se
+# vean sin reconstruir la imagen: la librería está instalada en modo editable
+# y su puntero es absoluto (/opt/pythomics/omics), así que el mount cae
+# justo donde tiene que caer.
+#
+# El `node_modules` del frontend NO se monta desde el host: es un volumen
+# con nombre que se llena desde la imagen la primera vez. Si cambiás
+# package.json, hay que reconstruir la imagen y recrear ese volumen
+# (`docker compose down -v`).
+#
+name: pythomics
+
+# ── Bloques reutilizables ──────────────────────────────────────────────────
+x-backend-build: &backend-build
+  context: .
+  dockerfile: docker/backend.Dockerfile
+  target: full
+  # La librería vive en el repo hermano. El contexto nombrado la mete en el
+  # build sin depender de dónde esté en el disco.
+  additional_contexts:
+    omics: ../omics
+  args:
+    PYTHOMICS_RAG: "${PYTHOMICS_RAG:-0}"
+
+x-backend-env: &backend-env
+  PYTHOMICS_API_TOKEN: "${PYTHOMICS_API_TOKEN:?falta PYTHOMICS_API_TOKEN — copiá docker/env.example a .env y poné un token (openssl rand -hex 32)}"
+  PYTHOMICS_DATA_DIR: /data
+
+# `backend/pyproject.toml` tiene `parallel = true`: coverage escribe un
+# archivo `.coverage.<host>.<pid>` POR PROCESO y los combina al reportar.
+#
+# Los dos servicios de test comparten el directorio de trabajo (el backend
+# está montado desde el host), así que sin aislar el archivo de datos el
+# reporte de uno mezcla lo del otro: la cobertura de la app (1709
+# sentencias) se sumaba con la de la librería (2628) y daba 59% en vez de
+# 68%. COVERAGE_FILE separado → cada corrida mide lo suyo.
+#
+# Además, cada servicio tiene que medir con la config que le corresponde:
+# el umbral de la app es 60% (backend/pyproject.toml) y el de la librería es
+# 29% (omics/pyproject.toml), así que la suite de la librería corre con su
+# propio directorio de trabajo.
+
+x-backend-volumes: &backend-volumes
+  # El código, desde el host.
+  #
+  # `create_host_path: false` es IMPORTANTE: sin él, Docker crea el
+  # directorio si no existe. Un mount vacío TAPA la librería que viene en la
+  # imagen y la app muere con un "ModuleNotFoundError: No module named
+  # 'pythomics'" que no dice nada de la causa real. Con esto, el compose
+  # falla al arrancar con un mensaje que SÍ dice qué falta.
+  - type: bind
+    source: ./backend
+    target: /opt/pythomics/app/backend
+    bind:
+      create_host_path: false
+  - type: bind
+    source: ../omics
+    target: /opt/pythomics/omics
+    bind:
+      create_host_path: false
+  # El .venv del host no tiene nada que hacer adentro (el contenedor usa el
+  # Python del sistema) y pesa 560 MB: se tapa con un volumen vacío.
+  - type: volume
+    source: backend-venv
+    target: /opt/pythomics/app/backend/.venv
+  # Los datos (recetas, jobs, figuras): named volume y NO bind mount, porque
+  # un bind mount de macOS va por virtiofs y es lentísimo (RNF-R-1).
+  - type: volume
+    source: backend-data
+    target: /data
+
+services:
+  # ── El backend: FastAPI + R + mixOmics + pythomics ───────────────────────
+  backend:
+    build: *backend-build
+    image: pythomics-backend:full
+    init: true
+    ports:
+      - "127.0.0.1:${PYTHOMICS_BACKEND_PORT:-8501}:8501"
+    environment: *backend-env
+    volumes: *backend-volumes
+    restart: unless-stopped
+
+  # ── Perfil "test": las tres suites y el smoke ───────────────────────────
+  #
+  #   docker compose --profile test run --rm backend-tests
+  #   docker compose --profile test run --rm library-tests
+  #   docker compose --profile test run --rm e2e
+  #   docker compose --profile test run --rm smoke
+  #
+  # Los servicios con `profiles` no arrancan con un `up` normal.
+  #
+  # OJO: NO hay un servicio "frontend". El renderer no se sirve en el
+  # contenedor para el desarrollo diario, y hay dos razones:
+  #
+  #   1. En el navegador no existe `window.pyxAPI` (lo inyecta el preload de
+  #      Electron): la UI carga pero no habla con la API. Para darle una
+  #      habría que poner el token de la API en la página del navegador, que
+  #      es justo lo que RNF-S-3 y RB-9 impiden.
+  #   2. El producto es de escritorio: la ventana tiene que ser real, y eso
+  #      solo pasa en el host.
+  #
+  # La IMAGEN del frontend sí existe y sí se usa: es la que corre la suite de
+  # E2E (Playwright headless, con el mock del preload) y el build del
+  # renderer. Eso es el servicio `e2e` de abajo.
+
+  backend-tests:
+    build: *backend-build
+    image: pythomics-backend:full
+    profiles: ["test"]
+    init: true
+    environment:
+      <<: *backend-env
+      COVERAGE_FILE: /tmp/.coverage.backend
+    volumes: *backend-volumes
+    # La suite del backend, con su umbral de cobertura (backend/pyproject.toml).
+    command:
+      ["python", "-m", "pytest", "tests/", "-q", "--cov=app", "--cov-report=term-missing"]
+
+  library-tests:
+    build: *backend-build
+    image: pythomics-backend:full
+    profiles: ["test"]
+    init: true
+    environment:
+      <<: *backend-env
+      COVERAGE_FILE: /tmp/.coverage.library
+    # El directorio de trabajo es el de la librería: coverage lee de ahí su
+    # pyproject.toml (source = pythomics, fail_under = 29), no el del backend.
+    working_dir: /opt/pythomics/omics
+    volumes: *backend-volumes
+    # La suite de la librería (omics/tests/): hoy no corre en ningún lado.
+    command:
+      ["python", "-m", "pytest", "tests/", "-q", "--cov=pythomics", "--cov-report=term-missing"]
+
+  e2e:
+    build:
+      context: .
+      dockerfile: docker/frontend.Dockerfile
+    image: pythomics-frontend:dev
+    profiles: ["test"]
+    init: true
+    volumes:
+      - type: bind
+        source: ./frontend
+        target: /opt/pythomics/app/frontend
+        bind:
+          create_host_path: false
+      - type: volume
+        source: frontend-node-modules
+        target: /opt/pythomics/app/frontend/node_modules
+    # Los E2E corren contra el mock del preload: no necesitan el backend.
+    command: ["npx", "playwright", "test", "--project=chromium"]
+
+  smoke:
+    # Sin `build`: esta imagen se construye aparte, porque depende de
+    # pythomics-backend:base. Ver T4 (`make smoke-image`).
+    image: pythomics-smoke:dev
+    profiles: ["test"]
+    init: true
+
+volumes:
+  backend-data:
+  backend-venv:
+  frontend-node-modules:
