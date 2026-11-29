@@ -92,6 +92,12 @@ def resolve_datasets_dir() -> Path:
     return datasets
 
 
+#: Subdirectorios para RAG, conocimiento y reportes (viven en DATA_DIR).
+KNOWLEDGE_SUBDIR = "knowledge"
+RAG_INDEX_SUBDIR = "rag_index"
+REPORTS_SUBDIR = "reports"
+
+
 def resolve_knowledge_dir(data_dir: Path | None = None) -> Path:
     """Directorio de documentos de conocimiento para el RAG.
 
