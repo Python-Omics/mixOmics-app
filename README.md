@@ -21,6 +21,14 @@ En versiones futuras, y solo con consentimiento explícito, se podrán consultar
 
 La librería `pythomics` es un repositorio aparte, **un nivel arriba**:
 
+```bash
+# En el directorio donde se quieran clonar los repositorios:
+git clone https://github.com/Python-Omics/mixOmics-app.git
+git clone https://github.com/Python-Omics/omics.git
+```
+
+Quedan así, uno al lado del otro:
+
 ```
 mixomics-python/
 ├── omics/          ← el repositorio de la librería pythomics
@@ -31,7 +39,7 @@ Esto únicamente se mantiene así mientras no se publique la librería en PyPI.
 
 ### Ejecución
 
-Desde la raíz del repo:
+Desde el mismo directorio donde están ambos repositorios:
 
 ```bash
 cd mixOmics-app
