@@ -2,34 +2,56 @@
 #
 # Qué corre (y dónde):
 #
-#   job      plataformas                     qué verifica
-#   --------  -----------------------------  ------------------------------------
-#   backend   ubuntu-latest (con R)          pytest del backend con R + mixOmics:
-#             windows-latest (sin R)          la suite completa, y la parte de
-#             macos-latest  (sin R)          DIABLO se omite si no hay R
-#   frontend  ubuntu-latest                  typecheck + build (guardián de i18n)
-#             windows-latest                  + E2E de Playwright (mock del preload)
-#             macos-latest
-#   smoke     ubuntu-latest                  la app Electron real (xvfb), con un
-#                                          job de verdad contra el backend
+#   job                plataformas        qué verifica
+#   -----------------  ----------------  ------------------------------------
+#   backend            ubuntu-latest     pytest del backend, nativo y CON R
+#                      windows-latest    (Windows y macOS, sin R: rpy2 no
+#                      macos-latest      compila sin las cabeceras de R)
+#   backend-container  ubuntu-latest     la MISMA suite, dentro del contenedor:
+#                      windows-latest    R 4.6.0 + Bioconductor 3.24 +
+#                      macos-latest      mixOmics 6.38.0 + rpy2, en las TRES
+#                                        plataformas (incluye DIABLO)
+#   library            ubuntu-latest     la suite de la librería pythomics
+#                                        (omics/tests/): antes no corría en
+#                                        ningún lado
+#   frontend           ubuntu-latest     typecheck + build (guardián de i18n)
+#                      windows-latest    + E2E de Playwright (mock del preload)
+#                      macos-latest
+#   smoke              ubuntu-latest     la app Electron real (xvfb), con un
+#                                        job de verdad contra el backend
+#   smoke-container    ubuntu-latest     la MISMA app Electron, dentro del
+#                      windows-latest    contenedor: sin depender de un display
+#                      macos-latest      del runner
 #
-# Decisiones del operador (no cambiarlas sin avisar):
+# Por qué hay dos jobs de backend (y dos de smoke):
 #
-#   * La librería `pythomics` vive en el repositorio `Sephir0ath/omics`.
-#     El CI la clona como hermano de este repo (layout obligatorio: los dos
-#     repos tienen que quedar uno al lado del otro).
-#     * Si la librería es PRIVADA (LIBRARY_IS_PRIVATE: 'true', el valor por
-#       defecto): el CI la clona con un Personal Access Token guardado como
-#       secret del repositorio, `PYTHOMICS_LIBRARY_TOKEN`.
-#     * Si la librería pasa a ser PÚBLICA: poné `LIBRARY_IS_PRIVATE: 'false'`
-#       y el secret se puede borrar (el clon usa el token del propio
-#       workflow, que alcanza para leer un repo público).
+#   El NATIVO prueba que la app instala y corre en la máquina del usuario
+#   (con sus rutas, sus permisos y su R). El CONTENEDOR prueba que el stack
+#   completo —con R y mixOmics— funciona igual en las tres plataformas.
+#   Son garantías distintas: el contenedor no puede probar la instalación
+#   nativa, y el nativo sin R no puede probar DIABLO.
+#
+#   En el job `backend-container` la cantidad de tests tiene que ser MAYOR
+#   o igual que en el job `backend` de la misma plataforma: la diferencia
+#   son las pruebas de DIABLO, que necesitan R.
+#
+# Decisiones del operador:
+#
+#   * La librería `pythomics` vive en el repositorio `Python-Omics/omics`,
+#     que es PÚBLICO. El CI la clona como hermano de este repo (layout
+#     obligatorio: los dos repos tienen que quedar uno al lado del otro) y
+#     no usa ningún secret.
+#     * Si la librería vuelve a ser PRIVADA: poné LIBRARY_IS_PRIVATE: 'true'
+#       y creá el secret de repositorio `PYTHOMICS_LIBRARY_TOKEN` (un PAT
+#       con permiso de lectura de contenidos). El resto del workflow es
+#       idéntico en los dos casos.
 #   * La librería se clona de su rama por defecto (sin `ref`): el equipo de la
 #     librería trabaja en paralelo y el CI tiene que avisar cuando una de sus
 #     mudanças rompe la app.
-#   * R solo en Linux: en Windows y macOS la librería se instala sin el extra
-#     `r` (rpy2 necesita las cabeceras de R) y las pruebas de DIABLO se
-#     omiten solas (pytest.skip).
+#   * R solo en Linux en el job NATIVO: en Windows y macOS la librería se
+#     instala sin el extra `r` (rpy2 necesita las cabeceras de R) y las
+#     pruebas de DIABLO se omiten solas (pytest.skip). En los jobs con
+#     contenedor no hay esa limitación: R viaja en la imagen.
 #
 # Layout de los checkouts (obligatorio): `backend/requirements.txt` instala la
 # librería en modo editable con la ruta RELATIVA `../../omics`, que pip
@@ -42,6 +64,10 @@
 #   └── omics/            ← la librería (actions/checkout con path: omics)
 #
 #   backend/../../omics  ==  $GITHUB_WORKSPACE/omics  ✔
+#
+# El Compose usa el mismo layout: monta `../omics` adentro del contenedor y
+# lo pasa como contexto de build (`additional_contexts`). Por eso los jobs
+# con contenedor tienen que clonar la librería en `omics/`, al lado.
 
 name: CI
 
@@ -66,21 +92,22 @@ env:
   # Node 20.10 es el mínimo que pide el frontend (`engines.node`).
   NODE_VERSION: '22'
   # Repositorio de la librería `pythomics`.
-  LIBRARY_REPOSITORY: Sephir0ath/omics
+  LIBRARY_REPOSITORY: Python-Omics/omics
   # ¿La librería es PRIVADA?
   #
+  # 'false' -> la librería es PÚBLICA: se clona sin secret, con el token del
+  #            propio workflow, que alcanza para leer un repo público. El
+  #            secret `PYTHOMICS_LIBRARY_TOKEN` se puede borrar.
   # 'true'  -> hace falta un PAT (PYTHOMICS_LIBRARY_TOKEN) para clonarla: el
   #            workflow falla claro si falta el secret.
-  # 'false' -> la librería es PÚBLICA: se clona sin secret, con el token del
-  #            propio workflow, y el PAT se puede borrar.
   #
   # El resto del workflow es idéntico en los dos casos: los dos repos se
   # clonan como hermanos y la librería se instala desde la ruta relativa.
-  LIBRARY_IS_PRIVATE: 'true'
+  LIBRARY_IS_PRIVATE: 'false'
 
 jobs:
   # ────────────────────────────────────────────────────────────────────────────
-  # Backend: pytest
+  # Backend: pytest (nativo)
   # ────────────────────────────────────────────────────────────────────────────
   backend:
     name: Backend (${{ matrix.os }})
@@ -246,6 +273,135 @@ jobs:
         # la parte de DIABLO (que se omite sin R) no cambia lo que mide
         # pytest-cov del proceso de la API.
         run: '"${{ matrix.venv_python }}" -m pytest tests/ -q --cov=app --cov-report=term-missing'
+
+  # ────────────────────────────────────────────────────────────────────────────
+  # Backend en contenedor: la suite COMPLETA (con R y DIABLO) en las tres
+  # plataformas. Es el job que reemplaza a "R solo en Linux".
+  # ────────────────────────────────────────────────────────────────────────────
+  backend-container:
+    name: Backend en contenedor (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        # El Compose se corre desde la raíz del repo: es donde está el
+        # docker-compose.yml y donde resuelve `../omics`.
+        working-directory: mixOmics-app
+        shell: bash
+    env:
+      # El Compose lo exige (`:?` en la variable): sin esto NO arranca.
+      # Los tests usan su propio token de prueba (backend/tests/conftest.py
+      # lo monkeypatchea), así que este valor no se usa para nada real.
+      PYTHOMICS_API_TOKEN: ${{ github.run_id }}-token-de-ci
+      # La imagen no trae el stack RAG: no hace falta para los tests.
+      PYTHOMICS_RAG: '0'
+    steps:
+      - name: Clonar la app
+        uses: actions/checkout@v4
+        with:
+          path: mixOmics-app
+
+      - name: Clonar la librería
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.LIBRARY_REPOSITORY }}
+          path: omics
+          token: ${{ secrets.PYTHOMICS_LIBRARY_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Buildx con cache
+        uses: docker/setup-buildx-action@v3
+        with:
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Construir la imagen del backend
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ github.workspace }}/mixOmics-app
+          file: ${{ github.workspace }}/mixOmics-app/docker/backend.Dockerfile
+          target: full
+          tags: pythomics-backend:full
+          # `load: true` deja la imagen en el daemon local: el Compose la
+          # necesita para correr el servicio de test.
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          # La librería entra como contexto nombrado: es lo mismo que hace
+          # el Compose (`additional_contexts: omics: ../omics`).
+          build-contexts: |
+            omics=${{ github.workspace }}/omics
+
+      - name: Suite del backend (contenedor)
+        run: docker compose --profile test run --rm backend-tests
+
+  # ────────────────────────────────────────────────────────────────────────────
+  # Librería: la suite de `omics/tests/`. Antes no corría en ningún lado.
+  # ────────────────────────────────────────────────────────────────────────────
+  library:
+    name: Librería (contenedor)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mixOmics-app
+        shell: bash
+    env:
+      PYTHOMICS_API_TOKEN: ${{ github.run_id }}-token-de-ci
+      PYTHOMICS_RAG: '0'
+    steps:
+      - name: Clonar la app
+        uses: actions/checkout@v4
+        with:
+          path: mixOmics-app
+
+      - name: Clonar la librería
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.LIBRARY_REPOSITORY }}
+          path: omics
+          token: ${{ secrets.PYTHOMICS_LIBRARY_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Buildx con cache
+        uses: docker/setup-buildx-action@v3
+        with:
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Construir la imagen del backend
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ github.workspace }}/mixOmics-app
+          file: ${{ github.workspace }}/mixOmics-app/docker/backend.Dockerfile
+          target: full
+          tags: pythomics-backend:full
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-contexts: |
+            omics=${{ github.workspace }}/omics
+
+      - name: Suite de la librería (contenedor)
+        # OJO: `docker compose run` REEMPLAZA el comando del servicio, así que
+        # hay que repetirlo entero (el que define el compose) y agregarle el
+        # --deselect.
+        #
+        # Los 3 tests de MINT (paridad R vs Python) necesitan los fixtures de
+        # `omics/data/` (nutrimouse.csv, yeast_export/, multidrug_export/) y
+        # el repo de la librería NO los versiona: `data/` está en su .gitignore.
+        # En un clon limpio no existen, así que esos tests fallan siempre.
+        #
+        # Se deseleccionan acá, con nombre, para que el job pueda ser verde
+        # mientras la librería decide si versiona los datos o los exporta desde
+        # R en el CI (el contenedor tiene R + mixOmics). El resto de la suite
+        # (167 tests) sí corre.
+        run: |
+          docker compose --profile test run --rm library-tests \
+            python -m pytest tests/ -q --cov=pythomics --cov-report=term-missing \
+            --deselect tests/mint_r_vs_python_datasets_test.py::test_mint_python_matches_r
 
   # ────────────────────────────────────────────────────────────────────────────
   # Frontend: typecheck + build (guardián de i18n) + E2E de Playwright
@@ -425,3 +581,72 @@ jobs:
         env:
           ELECTRON_DISABLE_SANDBOX: '1'
           LIBGL_ALWAYS_SOFTWARE: '1'
+
+  # ────────────────────────────────────────────────────────────────────────────
+  # Smoke en contenedor: la misma app Electron, pero dentro de la imagen
+  # (que ya trae Electron y Xvfb). Así el smoke no depende de un display del
+  # runner y puede correr en las tres plataformas.
+  # ────────────────────────────────────────────────────────────────────────────
+  smoke-container:
+    name: Smoke en contenedor (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        working-directory: mixOmics-app
+        shell: bash
+    env:
+      PYTHOMICS_API_TOKEN: ${{ github.run_id }}-token-de-ci
+      PYTHOMICS_RAG: '0'
+    steps:
+      - name: Clonar la app
+        uses: actions/checkout@v4
+        with:
+          path: mixOmics-app
+
+      - name: Clonar la librería
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.LIBRARY_REPOSITORY }}
+          path: omics
+          token: ${{ secrets.PYTHOMICS_LIBRARY_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Buildx con cache
+        uses: docker/setup-buildx-action@v3
+        with:
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # La imagen del smoke sale de `pythomics-backend:base`: primero se
+      # construye la base (con la librería como contexto nombrado) y después
+      # la del smoke, que la usa como FROM.
+      - name: Construir la imagen base del backend
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ github.workspace }}/mixOmics-app
+          file: ${{ github.workspace }}/mixOmics-app/docker/backend.Dockerfile
+          target: base
+          tags: pythomics-backend:base
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-contexts: |
+            omics=${{ github.workspace }}/omics
+
+      - name: Construir la imagen del smoke
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ github.workspace }}/mixOmics-app
+          file: ${{ github.workspace }}/mixOmics-app/docker/smoke.Dockerfile
+          tags: pythomics-smoke:dev
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke (contenedor)
+        run: docker compose --profile test run --rm smoke
+        timeout-minutes: 20
