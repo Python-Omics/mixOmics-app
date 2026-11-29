@@ -107,7 +107,15 @@ env:
 
 jobs:
   # ────────────────────────────────────────────────────────────────────────────
-  # Backend: pytest (nativo)
+  # Backend: pytest (nativo, SIN R)
+  #
+  # Este job verifica que la app instala y corre en la máquina del usuario.
+  # NO lleva R: la instalación de R desde CRAN se rompe sola (el runner toma
+  # la última R, que puede no tener Bioconductor compatible) y en Windows y
+  # macOS rpy2 no compila sin las cabeceras de R. La parte con R y DIABLO la
+  # verifica el job `backend-container`, que lleva R 4.6.0 + Bioconductor 3.24
+  # + mixOmics 6.38.0 versionados en la imagen, y corre en las TRES
+  # plataformas.
   # ────────────────────────────────────────────────────────────────────────────
   backend:
     name: Backend (${{ matrix.os }})
@@ -119,17 +127,11 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            # Con R: es la única plataforma donde corre la parte de DIABLO.
             venv_python: .venv/bin/python
-            con_r: 'true'
           - os: windows-latest
-            # Sin R: la librería va sin el extra `r` (rpy2 no se puede
-            # compilar sin las cabeceras de R).
             venv_python: .venv/Scripts/python.exe
-            con_r: 'false'
           - os: macos-latest
             venv_python: .venv/bin/python
-            con_r: 'false'
     defaults:
       run:
         # Todo corre desde `backend/`: el cwd es lo que resuelve la ruta
@@ -181,87 +183,31 @@ jobs:
           cache: pip
           cache-dependency-path: mixOmics-app/backend/requirements.txt
 
-      # ── R (solo Linux) ───────────────────────────────────────────────────────
-      - name: Instalar R (solo Linux)
-        if: runner.os == 'Linux'
-        run: |
-          # R viene del repositorio de CRAN y no del de Ubuntu: la versión de
-          # Ubuntu puede ser anterior a la que necesitan rpy2 y Bioconductor.
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ca-certificates curl gnupg dirmngr
-          curl -fsSL https://cloud.r-project.org/bin/linux/ubuntu/marutter_pubkey.asc \
-            | sudo tee /etc/apt/trusted.gpg.d/cran_ubuntu_key.asc > /dev/null
-          . /etc/os-release
-          echo "deb https://cloud.r-project.org/bin/linux/ubuntu ${VERSION_CODENAME}-cran40/" \
-            | sudo tee /etc/apt/sources.list.d/cran.list > /dev/null
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends r-base r-base-dev
-
-      - name: Preparar la biblioteca de R (solo Linux)
-        if: runner.os == 'Linux'
-        id: rlib
-        run: |
-          mkdir -p "$RUNNER_TEMP/rlib"
-          # La biblioteca de R va en un directorio propio: es la que se cachea.
-          echo "R_LIBS_USER=$RUNNER_TEMP/rlib" >> "$GITHUB_ENV"
-          # rpy2 carga libR.so por nombre: sin esto no lo encuentra.
-          echo "R_HOME=$(R RHOME)" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$(R RHOME)/lib:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
-          echo "version=$(R --version | head -n 1 | sed -E 's/.*version ([0-9.]+).*/\1/')" \
-            >> "$GITHUB_OUTPUT"
-
-      - name: Cachear la biblioteca de R (solo Linux)
-        if: runner.os == 'Linux'
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/rlib
-          # La clave lleva lo que la invalida: la versión de R (de la que
-          # depende la versión de Bioconductor) y el hash de los requirements.
-          key: r-library-${{ runner.os }}-R${{ steps.rlib.outputs.version }}-${{ hashFiles('mixOmics-app/backend/requirements.txt') }}
-          restore-keys: |
-            r-library-${{ runner.os }}-R${{ steps.rlib.outputs.version }}-
-
-      - name: Instalar mixOmics (Bioconductor, solo Linux)
-        if: runner.os == 'Linux'
-        run: |
-          Rscript -e 'options(repos = c(CRAN = "https://cloud.r-project.org")); if (!requireNamespace("BiocManager", quietly = TRUE)) install.packages("BiocManager"); BiocManager::install("mixOmics", ask = FALSE, update = FALSE, Ncpus = max(1L, parallel::detectCores() - 1L))'
-
       # ── Python ──────────────────────────────────────────────────────────────
       - name: Crear el entorno virtual
         run: |
           python -m venv .venv
           "${{ matrix.venv_python }}" -m pip install --upgrade pip
 
-      - name: Instalar las dependencias del backend (con R)
-        if: runner.os == 'Linux'
-        run: |
-          # requirements.txt trae `-e ../../omics[r,viz]`: rpy2 se compila
-          # contra el R de arriba.
-          "${{ matrix.venv_python }}" -m pip install -r requirements.txt
-          # Dependencias de desarrollo (las declara backend/requirements-dev.txt):
-          # pytest, el cliente HTTP de las pruebas y pytest-cov.
-          "${{ matrix.venv_python }}" -m pip install -r requirements-dev.txt
-
       - name: Instalar las dependencias del backend (sin R)
-        if: runner.os != 'Linux'
         run: |
           # Sin R no se puede instalar el extra `r` (rpy2 necesita las
           # cabeceras de R): se genera una copia de requirements.txt con el
           # extra `[viz]` solamente. La copia vive en el mismo directorio, así
           # que la ruta relativa `-e ../../omics` se resuelve igual.
+          #
+          # OJO con requirements-dev.txt: hace `-r requirements.txt`, así que
+          # hay que redirigir ESA línea también. Si se instala el original, la
+          # librería vuelve a llegar con el extra `r` y con él rpy2, que en
+          # Windows no compila (y el job moría compilando _rinterface_cffi_api.c).
           sed 's|omics\[r,viz\]|omics[viz]|' requirements.txt > requirements-ci.txt
-          "${{ matrix.venv_python }}" -m pip install -r requirements-ci.txt
-          "${{ matrix.venv_python }}" -m pip install -r requirements-dev.txt
+          sed 's|^-r requirements\.txt$|-r requirements-ci.txt|' requirements-dev.txt > requirements-ci-dev.txt
+          "${{ matrix.venv_python }}" -m pip install -r requirements-ci-dev.txt
 
       - name: Resumen del entorno
         run: |
           "${{ matrix.venv_python }}" --version
-          if [ "${{ matrix.con_r }}" = "true" ]; then
-            R --version | head -n 1
-            Rscript -e 'cat("mixOmics", as.character(packageVersion("mixOmics")), "\n")'
-          else
-            echo "R: no instalado en esta plataforma (las pruebas de DIABLO se omiten)"
-          fi
+          echo "R: no instalado en este job (las pruebas de DIABLO las corre backend-container)"
 
       - name: Correr la suite del backend
         # `python -m pytest` (y no `pytest`): es lo que deja el directorio de
@@ -270,7 +216,7 @@ jobs:
         # La cobertura se mide acá y el umbral vive en backend/pyproject.toml
         # ([tool.coverage.report] fail_under): si baja de ese piso, el job
         # falla. El umbral es el mismo en las tres plataformas a proposito:
-        # la parte de DIABLO (que se omite sin R) no cambia lo que mide
+        # la parte de DIABLO (que no corre sin R) no cambia lo que mide
         # pytest-cov del proceso de la API.
         run: '"${{ matrix.venv_python }}" -m pytest tests/ -q --cov=app --cov-report=term-missing'
 
@@ -312,11 +258,38 @@ jobs:
           token: ${{ secrets.PYTHOMICS_LIBRARY_TOKEN || github.token }}
           persist-credentials: false
 
+      - name: Arrancar Docker (macOS)
+        # En los runners de macOS el daemon de Docker NO está corriendo:
+        # hay que abrir Docker Desktop antes de tocar buildx.
+        if: runner.os == 'macOS'
+        run: |
+          open -a Docker
+          for i in $(seq 1 60); do
+            if docker info >/dev/null 2>&1; then echo "Docker listo"; exit 0; fi
+            sleep 2
+          done
+          echo "::error::Docker Desktop no arrancó"; exit 1
+
+      - name: Arrancar Docker (Windows)
+        # En los runners de Windows el servicio de Docker arranca apagado.
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Start-Service docker
+          for ($i = 0; $i -lt 60; $i++) {
+            docker info | Out-Null
+            if ($LASTEXITCODE -eq 0) { Write-Host "Docker listo"; exit 0 }
+            Start-Sleep -Seconds 2
+          }
+          Write-Error "El daemon de Docker no respondió"; exit 1
+
       - name: Buildx con cache
         uses: docker/setup-buildx-action@v3
         with:
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # Las imágenes son Linux: en el runner de Windows hay que decirlo
+          # explícitamente, o buildx busca un manifest windows/amd64 que no
+          # existe ("no matching manifest for windows(10.0.26100)/amd64").
+          platforms: linux/amd64
 
       - name: Construir la imagen del backend
         uses: docker/build-push-action@v6
@@ -328,6 +301,7 @@ jobs:
           # `load: true` deja la imagen en el daemon local: el Compose la
           # necesita para correr el servicio de test.
           load: true
+          platforms: linux/amd64
           cache-from: type=gha
           cache-to: type=gha,mode=max
           # La librería entra como contexto nombrado: es lo mismo que hace
@@ -368,8 +342,7 @@ jobs:
       - name: Buildx con cache
         uses: docker/setup-buildx-action@v3
         with:
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          platforms: linux/amd64
 
       - name: Construir la imagen del backend
         uses: docker/build-push-action@v6
@@ -379,6 +352,7 @@ jobs:
           target: full
           tags: pythomics-backend:full
           load: true
+          platforms: linux/amd64
           cache-from: type=gha
           cache-to: type=gha,mode=max
           build-contexts: |
@@ -394,14 +368,20 @@ jobs:
         # el repo de la librería NO los versiona: `data/` está en su .gitignore.
         # En un clon limpio no existen, así que esos tests fallan siempre.
         #
+        # Y el archivo `nutrimouse_linalg_regularization_test.py` es una
+        # batería de benchmarks que pide ~6 GB de RAM libre (el runner de
+        # GitHub tiene menos) y los mismos fixtures: sin RAM, los skips
+        # internos se convierten en errores y el job se pone rojo.
+        #
         # Se deseleccionan acá, con nombre, para que el job pueda ser verde
         # mientras la librería decide si versiona los datos o los exporta desde
         # R en el CI (el contenedor tiene R + mixOmics). El resto de la suite
-        # (167 tests) sí corre.
+        # (160 tests) sí corre.
         run: |
           docker compose --profile test run --rm library-tests \
             python -m pytest tests/ -q --cov=pythomics --cov-report=term-missing \
-            --deselect tests/mint_r_vs_python_datasets_test.py::test_mint_python_matches_r
+            --deselect tests/mint_r_vs_python_datasets_test.py::test_mint_python_matches_r \
+            --deselect tests/nutrimouse_linalg_regularization_test.py
 
   # ────────────────────────────────────────────────────────────────────────────
   # Frontend: typecheck + build (guardián de i18n) + E2E de Playwright
@@ -538,13 +518,22 @@ jobs:
         run: |
           # La app es Electron: necesita GTK, las librerías de Chromium y un
           # display virtual (xvfb) para abrir la ventana.
+          #
+          # Ubuntu 24.04 renombró varios paquetes a la variante "t64"
+          # (libasound2 → libasound2t64, etc.) y los viejos quedaron como
+          # paquetes virtuales sin candidato de instalación: se intenta la
+          # variante nueva y, si no existe, la vieja. Así el paso funciona en
+          # 22.04 y en 24.04.
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            xvfb xauth \
-            libgtk-3-0 libnotify4 libnss3 libxss1 libasound2 libgbm1 \
-            libdrm2 libxkbcommon0 libxshmfence1 libxcomposite1 libxdamage1 \
-            libxfixes3 libxrandr2 libpango-1.0-0 libcairo2 libatspi2.0-0 \
-            libatk-bridge2.0-0 libcups2
+          sudo apt-get install -y --no-install-recommends xvfb xauth
+          for p in libgtk-3-0 libnotify4 libnss3 libxss1 libgbm1 \
+                   libdrm2 libxkbcommon0 libxshmfence1 libxcomposite1 \
+                   libxdamage1 libxfixes3 libxrandr2 libpango-1.0-0 \
+                   libcairo2 libasound2 libatk-bridge2.0-0 \
+                   libatspi2.0-0 libcups2; do
+            sudo apt-get install -y --no-install-recommends "${p}t64" \
+              || sudo apt-get install -y --no-install-recommends "$p"
+          done
 
       - name: Preparar el backend (venv + librería sin R)
         # El smoke levanta la app Electron, que a su vez levanta el backend:
@@ -615,11 +604,35 @@ jobs:
           token: ${{ secrets.PYTHOMICS_LIBRARY_TOKEN || github.token }}
           persist-credentials: false
 
+      - name: Arrancar Docker (macOS)
+        # En los runners de macOS el daemon de Docker NO está corriendo:
+        # hay que abrir Docker Desktop antes de tocar buildx.
+        if: runner.os == 'macOS'
+        run: |
+          open -a Docker
+          for i in $(seq 1 60); do
+            if docker info >/dev/null 2>&1; then echo "Docker listo"; exit 0; fi
+            sleep 2
+          done
+          echo "::error::Docker Desktop no arrancó"; exit 1
+
+      - name: Arrancar Docker (Windows)
+        # En los runners de Windows el servicio de Docker arranca apagado.
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Start-Service docker
+          for ($i = 0; $i -lt 60; $i++) {
+            docker info | Out-Null
+            if ($LASTEXITCODE -eq 0) { Write-Host "Docker listo"; exit 0 }
+            Start-Sleep -Seconds 2
+          }
+          Write-Error "El daemon de Docker no respondió"; exit 1
+
       - name: Buildx con cache
         uses: docker/setup-buildx-action@v3
         with:
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          platforms: linux/amd64
 
       # La imagen del smoke sale de `pythomics-backend:base`: primero se
       # construye la base (con la librería como contexto nombrado) y después
@@ -632,20 +645,18 @@ jobs:
           target: base
           tags: pythomics-backend:base
           load: true
+          platforms: linux/amd64
           cache-from: type=gha
           cache-to: type=gha,mode=max
           build-contexts: |
             omics=${{ github.workspace }}/omics
 
       - name: Construir la imagen del smoke
-        uses: docker/build-push-action@v6
-        with:
-          context: ${{ github.workspace }}/mixOmics-app
-          file: ${{ github.workspace }}/mixOmics-app/docker/smoke.Dockerfile
-          tags: pythomics-smoke:dev
-          load: true
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+        # El driver "docker" (el del daemon) y NO el de buildx: el driver
+        # docker-container tiene su propio store y no ve las imágenes del
+        # daemon, así que no encuentra la imagen base recién construida
+        # ("pull access denied").
+        run: docker buildx build --builder default -f docker/smoke.Dockerfile -t pythomics-smoke:dev --load .
 
       - name: Smoke (contenedor)
         run: docker compose --profile test run --rm smoke
