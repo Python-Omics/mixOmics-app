@@ -126,6 +126,10 @@
   "errors.unexpected": "Ocurrió un error inesperado en el backend.",
   "errors.notImplemented": "Esta función todavía no está disponible.",
   "errors.unauthorized": "No se pudo verificar la solicitud. Reinicia la aplicación e inténtalo de nuevo.",
+  "errors.ragIndexNotReady": "El índice de conocimiento no está listo. Construye el índice RAG e inténtalo de nuevo.",
+  "errors.ragLlmUnavailable": "El modelo de lenguaje local no está disponible. Verifica que Ollama esté en ejecución y el modelo descargado.",
+  "errors.reportGenerationFailed": "No se pudo generar el reporte PDF.",
+  "errors.jobResultNotFound": "No se encontró un resultado completado para este análisis.",
 
   "configure.title": "Configurar modelo",
   "configure.description": "Elige el tipo de análisis multivariado y sus parámetros. La nomenclatura científica se mantiene en inglés (PCA, DIABLO…).",

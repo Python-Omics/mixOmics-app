@@ -36,6 +36,7 @@ from app.errors import ErrorCode, PythomicsError
 from app.ingest import SUPPORTED_EXTENSIONS, parse_block
 from app.jobs import JobManager, JobPaths
 from app.paths import resolve_data_dir, resolve_datasets_dir, resolve_jobs_dir
+from app.rag import answer_question, build_or_load_index, generate_job_report
 from app.schemas import (
     Alignment,
     AlignmentRequest,
@@ -53,6 +54,13 @@ from app.schemas import (
     Job,
     JobAccepted,
     ModelRequest,
+    RagChatRequest,
+    RagChatResponse,
+    RagIndexRequest,
+    RagIndexResponse,
+    RagSource,
+    ReportRequest,
+    ReportResponse,
     TargetSpec,
 )
 
@@ -697,17 +705,116 @@ def obtener_figura(request: Request, job_id: str, name: str) -> FileResponse:
     return FileResponse(resuelto, media_type="image/png")
 
 
-@app.post("/v1/reporte/", status_code=status.HTTP_501_NOT_IMPLEMENTED)
-async def crear_reporte() -> None:
-    """Genera el reporte PDF.
+@app.post(
+    "/v1/rag/index",
+    response_model=RagIndexResponse,
+    status_code=status.HTTP_200_OK,
+)
+def construir_indice_rag(
+    request: Request, payload: RagIndexRequest
+) -> RagIndexResponse:
+    """(Re)construye el índice RAG local.
 
-    Todavía no implementado: la biblioteca expone ``BioReportPDF``, pero exige
-    un ``BioAnnotator`` que consulta la red, lo que choca con RB-9 y RNF-S-3.
+    El índice vive dentro del directorio de datos del backend y combina el
+    conocimiento curado con resúmenes de resultados de jobs completados. Es una
+    operación explícita: la primera carga de embeddings puede tardar.
     """
-    raise PythomicsError(
-        ErrorCode.E_NOT_IMPLEMENTED,
-        detail={"endpoint": "/v1/reporte/"},
+    try:
+        _, stats = build_or_load_index(
+            data_dir=request.app.state.DATA_DIR,
+            rebuild=True,
+            include_jobs=payload.include_jobs,
+        )
+    except Exception as exc:
+        raise PythomicsError(
+            ErrorCode.E_RAG_INDEX_NOT_READY,
+            detail={"reason": str(exc)},
+        ) from exc
+
+    return RagIndexResponse(
+        documents=int(stats.get("documents", 0)),
+        chunks=int(stats.get("chunks", 0)),
+        index_dir=str(stats.get("index_dir", "")),
     )
+
+
+@app.post(
+    "/v1/rag/chat",
+    response_model=RagChatResponse,
+    status_code=status.HTTP_200_OK,
+)
+def chat_rag(request: Request, payload: RagChatRequest) -> RagChatResponse:
+    """Responde preguntas sobre interpretación usando RAG + LLM local.
+
+    Si se indica ``job_id``, se valida que el job esté completado y se añade su
+    resultado agregado como contexto. No se envían matrices crudas al LLM.
+    """
+    if payload.job_id:
+        manager: JobManager = request.app.state.JOB_MANAGER
+        job = manager.get(payload.job_id)
+        if job.status != "completed" or job.result is None:
+            raise PythomicsError(
+                ErrorCode.E_JOB_RESULT_NOT_FOUND,
+                detail={"job_id": payload.job_id, "status": job.status},
+            )
+
+    try:
+        out = answer_question(
+            payload.question,
+            job_id=payload.job_id,
+            language=payload.language,
+            top_k=payload.top_k,
+        )
+    except Exception as exc:
+        # Causas típicas: Ollama apagado, modelo no descargado o índice ausente.
+        raise PythomicsError(
+            ErrorCode.E_RAG_LLM_UNAVAILABLE,
+            detail={"reason": str(exc)},
+        ) from exc
+
+    return RagChatResponse(
+        answer=out["answer"],
+        sources=[RagSource(**source) for source in out.get("sources", [])],
+    )
+
+
+@app.post(
+    "/v1/reporte/",
+    response_model=ReportResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def crear_reporte(request: Request, payload: ReportRequest) -> ReportResponse:
+    """Genera un reporte PDF local para un job completado.
+
+    La narrativa interpretativa usa RAG + LLM local; la parte determinista
+    (provenance, biomarcadores) se escribe directamente desde el resultado.
+    """
+    manager: JobManager = request.app.state.JOB_MANAGER
+    job = manager.get(payload.job_id)
+    if job.status != "completed" or job.result is None:
+        raise PythomicsError(
+            ErrorCode.E_JOB_RESULT_NOT_FOUND,
+            detail={"job_id": payload.job_id, "status": job.status},
+        )
+
+    try:
+        out = generate_job_report(
+            payload.job_id,
+            language=payload.language,
+            include_llm_narrative=payload.include_llm_narrative,
+        )
+    except FileNotFoundError as exc:
+        raise PythomicsError(
+            ErrorCode.E_JOB_RESULT_NOT_FOUND,
+            detail={"job_id": payload.job_id, "reason": str(exc)},
+        ) from exc
+    except Exception as exc:
+        raise PythomicsError(
+            ErrorCode.E_REPORT_GENERATION_FAILED,
+            detail={"job_id": payload.job_id, "reason": str(exc)},
+        ) from exc
+
+    return ReportResponse(**out)
 
 
 @app.post(
@@ -769,15 +876,17 @@ async def ejecutar_modelo(
     return JobAccepted(job_id=job_id)
 
 
-@app.post("/v1/model_llm/", status_code=status.HTTP_501_NOT_IMPLEMENTED)
-async def ejecutar_modelo_llm() -> None:
-    """Análisis preliminar con un LLM sobre los biomarcadores.
+@app.post(
+    "/v1/model_llm/",
+    response_model=RagChatResponse,
+    status_code=status.HTTP_200_OK,
+)
+def ejecutar_modelo_llm(
+    request: Request, payload: RagChatRequest
+) -> RagChatResponse:
+    """Alias de compatibilidad: análisis preliminar asistido por LLM local.
 
-    Todavía no implementado, y fuera del MVP: un LLM externo solo puede
-    recibir identificadores genéricos y métricas agregadas, con el
-    consentimiento del usuario (RB-9, RNF-S-3).
+    Ejecuta el mismo flujo RAG que ``/v1/rag/chat``. Se mantiene la ruta para
+    no romper clientes que ya la tenían prevista, pero sin servicios externos.
     """
-    raise PythomicsError(
-        ErrorCode.E_NOT_IMPLEMENTED,
-        detail={"endpoint": "/v1/model_llm/"},
-    )
+    return chat_rag(request, payload)
