@@ -70,7 +70,13 @@ def write_block(data_dir: Path) -> Callable[[str, str], Path]:
 
     def _write(name: str, content: str) -> Path:
         path = data_dir / name
-        path.write_text(content, encoding="utf-8")
+        # Se escribe en BINARIO, no con write_text: en modo texto Python
+        # traduce "\n" a "\r\n" en Windows, y entonces los bytes del archivo
+        # cambian de una plataforma a otra. La huella SHA-256 de la
+        # provenance se calcula sobre los bytes del archivo, así que un
+        # fixture escrito en texto hacía que el test de la huella fallara
+        # solamente en Windows.
+        path.write_bytes(content.encode("utf-8"))
         return path
 
     return _write

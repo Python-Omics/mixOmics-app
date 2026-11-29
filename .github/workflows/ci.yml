@@ -4,16 +4,16 @@
 #
 #   job                plataformas        qué verifica
 #   -----------------  ----------------  ------------------------------------
-#   backend            ubuntu-latest     pytest del backend, nativo y CON R
-#                      windows-latest    (Windows y macOS, sin R: rpy2 no
-#                      macos-latest      compila sin las cabeceras de R)
+#   backend            ubuntu-latest     pytest del backend, nativo y SIN R:
+#                      windows-latest    la app instala y corre en la máquina
+#                      macos-latest      del usuario
 #   backend-container  ubuntu-latest     la MISMA suite, dentro del contenedor:
 #                      windows-latest    R 4.6.0 + Bioconductor 3.24 +
-#                      macos-latest      mixOmics 6.38.0 + rpy2, en las TRES
-#                                        plataformas (incluye DIABLO)
+#                                        mixOmics 6.38.0 + rpy2 (incluye
+#                                        DIABLO), en Linux y Windows
 #   library            ubuntu-latest     la suite de la librería pythomics
-#                                        (omics/tests/): antes no corría en
-#                                        ningún lado
+#                                        (omics/tests/), que antes no corría
+#                                        en ningún lado
 #   frontend           ubuntu-latest     typecheck + build (guardián de i18n)
 #                      windows-latest    + E2E de Playwright (mock del preload)
 #                      macos-latest
@@ -21,7 +21,13 @@
 #                                        job de verdad contra el backend
 #   smoke-container    ubuntu-latest     la MISMA app Electron, dentro del
 #                      windows-latest    contenedor: sin depender de un display
-#                      macos-latest      del runner
+#                                        del runner
+#
+# POR QUÉ macOS NO CORRE EN LOS JOBS CON CONTENEDOR: las imágenes oficiales
+# de los runners de macOS (macos-15, x64 y arm64) no traen Docker, Colima,
+# Podman ni Lima: no hay ningún daemon que se pueda arrancar. macOS queda
+# cubierta por los jobs nativos (backend y frontend); la parte con R y DIABLO
+# la cubren los jobs con contenedor, en Linux y Windows.
 #
 # Por qué hay dos jobs de backend (y dos de smoke):
 #
@@ -48,10 +54,12 @@
 #   * La librería se clona de su rama por defecto (sin `ref`): el equipo de la
 #     librería trabaja en paralelo y el CI tiene que avisar cuando una de sus
 #     mudanças rompe la app.
-#   * R solo en Linux en el job NATIVO: en Windows y macOS la librería se
-#     instala sin el extra `r` (rpy2 necesita las cabeceras de R) y las
-#     pruebas de DIABLO se omiten solas (pytest.skip). En los jobs con
-#     contenedor no hay esa limitación: R viaja en la imagen.
+#   * NINGÚN job nativo instala R: la R que instala el runner es la última
+#     de CRAN y no tiene Bioconductor compatible ("there is no package
+#     called 'mixOmics'"), y en Windows y macOS rpy2 no compila sin las
+#     cabeceras de R. La parte con R y DIABLO la cubren los jobs con
+#     contenedor, que llevan R 4.6.0 + Bioconductor 3.24 + mixOmics 6.38.0
+#     versionados en la imagen.
 #
 # Layout de los checkouts (obligatorio): `backend/requirements.txt` instala la
 # librería en modo editable con la ruta RELATIVA `../../omics`, que pip
@@ -230,7 +238,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macOS no entra: sus runners no tienen daemon de Docker.
+        os: [ubuntu-latest, windows-latest]
     defaults:
       run:
         # El Compose se corre desde la raíz del repo: es donde está el
@@ -258,18 +267,6 @@ jobs:
           token: ${{ secrets.PYTHOMICS_LIBRARY_TOKEN || github.token }}
           persist-credentials: false
 
-      - name: Arrancar Docker (macOS)
-        # En los runners de macOS el daemon de Docker NO está corriendo:
-        # hay que abrir Docker Desktop antes de tocar buildx.
-        if: runner.os == 'macOS'
-        run: |
-          open -a Docker
-          for i in $(seq 1 60); do
-            if docker info >/dev/null 2>&1; then echo "Docker listo"; exit 0; fi
-            sleep 2
-          done
-          echo "::error::Docker Desktop no arrancó"; exit 1
-
       - name: Arrancar Docker (Windows)
         # En los runners de Windows el servicio de Docker arranca apagado.
         if: runner.os == 'Windows'
@@ -286,10 +283,11 @@ jobs:
       - name: Buildx con cache
         uses: docker/setup-buildx-action@v3
         with:
-          # Las imágenes son Linux: en el runner de Windows hay que decirlo
-          # explícitamente, o buildx busca un manifest windows/amd64 que no
-          # existe ("no matching manifest for windows(10.0.26100)/amd64").
-          platforms: linux/amd64
+          # Driver "docker" (el del daemon) y NO "docker-container": el
+          # driver docker-container tiene que bajar la imagen de buildkit, y
+          # esa imagen no tiene manifest windows/amd64 ("no matching manifest
+          # for windows(10.0.26100)/amd64").
+          driver: docker
 
       - name: Construir la imagen del backend
         uses: docker/build-push-action@v6
@@ -342,7 +340,7 @@ jobs:
       - name: Buildx con cache
         uses: docker/setup-buildx-action@v3
         with:
-          platforms: linux/amd64
+          driver: docker
 
       - name: Construir la imagen del backend
         uses: docker/build-push-action@v6
@@ -582,7 +580,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macOS no entra: sus runners no tienen daemon de Docker.
+        os: [ubuntu-latest, windows-latest]
     defaults:
       run:
         working-directory: mixOmics-app
@@ -604,18 +603,6 @@ jobs:
           token: ${{ secrets.PYTHOMICS_LIBRARY_TOKEN || github.token }}
           persist-credentials: false
 
-      - name: Arrancar Docker (macOS)
-        # En los runners de macOS el daemon de Docker NO está corriendo:
-        # hay que abrir Docker Desktop antes de tocar buildx.
-        if: runner.os == 'macOS'
-        run: |
-          open -a Docker
-          for i in $(seq 1 60); do
-            if docker info >/dev/null 2>&1; then echo "Docker listo"; exit 0; fi
-            sleep 2
-          done
-          echo "::error::Docker Desktop no arrancó"; exit 1
-
       - name: Arrancar Docker (Windows)
         # En los runners de Windows el servicio de Docker arranca apagado.
         if: runner.os == 'Windows'
@@ -632,7 +619,11 @@ jobs:
       - name: Buildx con cache
         uses: docker/setup-buildx-action@v3
         with:
-          platforms: linux/amd64
+          # Driver "docker" (el del daemon) y NO "docker-container": el
+          # driver docker-container tiene que bajar la imagen de buildkit, y
+          # esa imagen no tiene manifest windows/amd64 ("no matching manifest
+          # for windows(10.0.26100)/amd64").
+          driver: docker
 
       # La imagen del smoke sale de `pythomics-backend:base`: primero se
       # construye la base (con la librería como contexto nombrado) y después

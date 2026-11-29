@@ -15,7 +15,9 @@ from app.ingest import parse_block
 def _write(tmp_path: Path, name: str, content: str) -> Path:
     """Escribe un fixture tabular en el directorio temporal de pytest."""
     path = tmp_path / name
-    path.write_text(content, encoding="utf-8")
+    # En binario: en modo texto, Windows traduce "\n" a "\r\n" y los bytes
+    # del fixture dependen de la plataforma (ver conftest.write_block).
+    path.write_bytes(content.encode("utf-8"))
     return path
 
 
