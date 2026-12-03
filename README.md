@@ -10,14 +10,24 @@ En versiones futuras, y solo con consentimiento explícito, se podrán consultar
 
 | Requisito |
 |---|
-| **Docker** con Compose v2 — imagen trae Python 3.13, R 4.6.0, mixOmics 6.38.0 y rpy2. |
-| **Node ≥ 20.10** y npm ≥ 10 — solo para frontend: la app corre en el host         |
+| **Docker** con Compose v2: imagen trae Python 3.13, R 4.6.0, mixOmics 6.38.0 y rpy2. |
+| **Node ≥ 20.10** y npm ≥ 10: solo para frontend, app corre en el host         |
 | Los dos repos (app y librería) juntos (ver abajo) |
 
 
 ## Setup
 
-### Los dos repositorios deben estar juntos
+### Opción 1: descargando zip demo
+
+[paquete de demostración](pythomics-demo.zip) (5.9 MB), descomprimir y:
+
+```bash
+cd mixOmics-app
+npm run dev
+```
+
+
+### Opción 2: clonando repositorios manualmente
 
 La librería `pythomics` es un repositorio aparte, **un nivel arriba**:
 
