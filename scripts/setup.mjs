@@ -52,6 +52,28 @@ function correr(comando, args) {
   return resultado.status === 0;
 }
 
+/**
+ * Verifica que el binario de esbuild esté listo, ejecutándolo.
+ *
+ * Se comprueba de verdad (no mirando el archivo) porque sin el postinstall de
+ * esbuild el archivo puede estar y no funcionar: Vite arranca y falla después
+ * con "Failed to scan for dependencies from entries".
+ *
+ * @returns {boolean}
+ */
+function esbuildListo() {
+  const binario = path.join(NODE_MODULES, '.bin', 'esbuild');
+  if (!existsSync(binario)) {
+    return false;
+  }
+  const resultado = spawnSync(binario, ['--version'], {
+    cwd: RAIZ,
+    stdio: 'ignore',
+    shell: true,
+  });
+  return resultado.status === 0;
+}
+
 // 1. El token y el .env.
 if (!correr('node', [SCRIPT_TOKEN])) {
   console.error('[setup] no se pudo preparar el .env');
@@ -100,13 +122,42 @@ if (hayBinario()) {
   }
   if (!hayBinario()) {
     console.error(
-      '[setup] no se pudo bajar el binario de Electron. Probá:\n' +
-        '  rm -rf frontend/node_modules/electron && npm --prefix frontend install\n' +
-        '  node frontend/node_modules/electron/install.js',
+      '[setup] no se pudo bajar el binario de Electron.\n' +
+        '  El binario se descarga de github.com/electron/electron/releases.\n' +
+        '  Probalo con:\n' +
+        '    curl -sI https://github.com/electron/electron/releases/download/\n' +
+        '  Si la red lo bloquea, se puede usar un mirror:\n' +
+        '    ELECTRON_MIRROR=<url> npm run dev\n' +
+        '  O reinstallandolo a mano:\n' +
+        '    rm -rf frontend/node_modules/electron && npm --prefix frontend install\n' +
+        '    node frontend/node_modules/electron/install.js',
     );
     process.exit(1);
   }
   console.log('[setup] binario de Electron listo.');
+}
+
+// 4. esbuild.
+//
+// Sin su postinstall, el binario puede quedar a medias y Vite no arranca
+// ("Failed to scan for dependencies from entries"). Se verifica ejecutándolo,
+// y se reinstala si hace falta.
+if (esbuildListo()) {
+  console.log('[setup] el binario de esbuild está listo.');
+} else {
+  const instalador = path.join(NODE_MODULES, 'esbuild', 'install.js');
+  if (existsSync(instalador)) {
+    console.log('[setup] reparando el binario de esbuild...');
+    correr('node', [instalador]);
+  }
+  if (!esbuildListo()) {
+    console.error(
+      '[setup] esbuild no funciona. Probá:\n' +
+        '  rm -rf frontend/node_modules/esbuild && npm --prefix frontend install',
+    );
+    process.exit(1);
+  }
+  console.log('[setup] binario de esbuild listo.');
 }
 
 console.log('[setup] listo. Ahora: npm run dev');

@@ -8,6 +8,10 @@
   "engines": {
     "node": ">=20.10"
   },
+  "allowScripts": {
+    "electron@33.4.11": true,
+    "esbuild@0.21.5": true
+  },
   "scripts": {
     "dev:vite": "vite",
     "dev:electron": "wait-on tcp:5173 && cross-env PYTHOMICS_DEV=1 electron .",
