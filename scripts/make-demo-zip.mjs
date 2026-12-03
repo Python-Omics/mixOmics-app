@@ -265,10 +265,14 @@ try {
   }
 
   // 2. El zip, con las carpetas en la raíz.
+  // `-y` guarda los enlaces simbólicos como enlaces: `node_modules/.bin/` son
+  // symlinks y, si el zip los convierte en archivos, los lanzadores quedan
+  // copiados y sus `require` relativos se rompen ("Cannot find module
+  // '../src/assert'").
   rmSync(destino, { force: true });
   const incluir = COMPLETO ? 'mixOmics-app omics' : 'mixOmics-app omics';
   const extra = MULTI ? ' plataformas' : '';
-  sh(`cd "${temporal}" && zip -qr "${destino}"${extra} ${incluir}`);
+  sh(`cd "${temporal}" && zip -qry "${destino}"${extra} ${incluir}`);
 
   // 3. El resumen.
   const mb = (statSync(destino).size / (1024 * 1024)).toFixed(1);

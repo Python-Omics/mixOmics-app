@@ -18,7 +18,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -66,7 +66,11 @@ function rutaElectron(plataforma) {
  * @returns {boolean}
  */
 function correr(comando, args, entorno) {
-  const resultado = spawnSync(comando, args, {
+  // Los argumentos van entre comillas: con `shell: true` el shell los
+  // interpretaría, y una ruta con espacios o paréntesis (el sufijo "(1)"
+  // que pone el navegador al descargar dos veces) rompería el comando.
+  const linea = [comando, ...args.map((argumento) => `"${argumento}"`)].join(' ');
+  const resultado = spawnSync(linea, {
     cwd: RAIZ,
     stdio: 'inherit',
     shell: true,
@@ -89,12 +93,54 @@ function esbuildListo() {
   if (!existsSync(binario)) {
     return false;
   }
-  const resultado = spawnSync(binario, ['--version'], {
+  const resultado = spawnSync(`"${binario}" --version`, {
     cwd: RAIZ,
     stdio: 'ignore',
     shell: true,
   });
   return resultado.status === 0;
+}
+
+/**
+ * Repara los lanzadores de `node_modules/.bin/`.
+ *
+ * Son enlaces simbólicos a los scripts de cada paquete. Un zip (y un `cp`)
+ * los convierten en archivos, y entonces el lanzador copiado resuelve sus
+ * `require` relativos desde el lugar equivocado y revienta con
+ * "Cannot find module '../src/assert'". `npm rebuild` los vuelve a crear.
+ *
+ * @returns {boolean} si tuvo que reparar algo
+ */
+function repararLanzadores() {
+  if (!lanzadoresRotos()) {
+    return false;
+  }
+  console.log('[setup] reparando los lanzadores de node_modules/.bin...');
+  // ELECTRON_SKIP_BINARY_DOWNLOAD: el postinstall de electron sale con
+  // codigo 0 sin descargar nada (el binario se instala despues, desde el
+  // paquete o desde la plataforma que corresponda).
+  correr('npm', ['--prefix', 'frontend', 'rebuild'], {
+    ELECTRON_SKIP_BINARY_DOWNLOAD: '1',
+  });
+  return true;
+}
+
+/**
+ * Si los lanzadores de `node_modules/.bin/` dejaron de ser enlaces.
+ *
+ * @returns {boolean}
+ */
+function lanzadoresRotos() {
+  const shim = path.join(NODE_MODULES, '.bin', 'esbuild');
+  if (!existsSync(shim)) {
+    return true;
+  }
+  // En Windows npm genera lanzadores .cmd/.ps1 (no symlinks): no hay nada
+  // que reparar y `npm rebuild` no cambia nada.
+  if (process.platform === 'win32') {
+    return false;
+  }
+  return !lstatSync(shim).isSymbolicLink();
 }
 
 /**
@@ -153,6 +199,8 @@ if (!existsSync(NODE_MODULES)) {
 // -con una sola locale, por ejemplo- y devolver exit 0 igual. Con la
 // comprobación de antes nomás, eso pasaba desapercibido: el error lo veía
 // Electron recién al arrancar, con un mensaje que no decía de dónde venia.
+// Antes de mirar nada, se reparan los lanzadores de node_modules/.bin/ (si el
+// paquete los trae rotos, p.ej. por un zip que no preserva los symlinks).
 const hayBinario = () => {
   if (!existsSync(BINARIO_ELECTRON)) {
     return false;
@@ -165,6 +213,10 @@ const hayBinario = () => {
   }
   return readFileSync(pathTxt, 'utf8').trim() === rutaElectron(PLATAFORMA);
 };
+
+// Primero se reparan los lanzadores de node_modules/.bin/ (si vinieron rotos
+// del zip, que no preserva los symlinks).
+repararLanzadores();
 
 if (hayBinario()) {
   console.log('[setup] el binario de Electron ya está.');
@@ -191,7 +243,7 @@ if (hayBinario()) {
     // ELECTRON_OVERRIDE_DIST_PATH extrae en otro lado del disco. Por eso se
     // limpian las dos y se captura la salida: si falla, el error tiene que
     // quedar escrito en el log.
-    const salida = spawnSync('node', [instalador], {
+    const salida = spawnSync(`node "${instalador}"`, {
       cwd: RAIZ,
       encoding: 'utf8',
       shell: true,
