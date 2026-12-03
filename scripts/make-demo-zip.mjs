@@ -70,6 +70,13 @@ try {
     });
   }
 
+  // 1b. El propio paquete de demostración está versionado (es lo que se
+  // descarga), así que el archive lo trae: hay que sacarlo o el zip se
+  // contiene a sí mismo y duplica de tamaño.
+  for (const carpeta of ['mixOmics-app', 'omics']) {
+    execFileSync('sh', ['-c', `rm -f "${temporal}/${carpeta}"/*.zip`], { stdio: 'inherit' });
+  }
+
   // 2. El zip, con las dos carpetas en la raíz.
   execFileSync('rm', ['-f', destino]);
   execFileSync(
