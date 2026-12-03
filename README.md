@@ -19,7 +19,7 @@ En versiones futuras, y solo con consentimiento explícito, se podrán consultar
 
 ### Opción 1: descargando zip demo
 
-[![Descargar el paquete de demostración (5.9 MB)](pythomics-demo.svg)](pythomics-demo.zip)
+[![Descargar el paquete de demostración (240 MB)](pythomics-demo.svg)](https://github.com/Python-Omics/mixOmics-app/releases/download/demo/pythomics-demo-full.zip)
 
 Descomprimir el zip y:
 
@@ -28,6 +28,11 @@ cd mixOmics-app
 npm run dev
 ```
 
+El paquete trae los dos repositorios, las dependencias ya instaladas y los
+binarios de **Linux, Windows y macOS**: el setup elige los de la plataforma
+donde se abre, así que no hace falta red ni `npm install`. Los únicos
+requisitos son **Docker** (con Docker Desktop corriendo) y **Node ≥ 20.10**. La
+primera vez se compila la imagen del backend: **~13 min**.
 
 ### Opción 2: clonando repositorios manualmente
 

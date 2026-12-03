@@ -18,7 +18,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -32,6 +32,28 @@ const BINARIO_ELECTRON = path.join(
   'electron',
 );
 const SCRIPT_TOKEN = path.join(RAIZ, 'scripts', 'docker-token.mjs');
+
+// La plataforma de esta máquina: 'linux-x64', 'win32-x64', 'darwin-arm64'...
+const PLATAFORMA = `${process.platform}-${process.arch}`;
+
+// El paquete de demostración puede traer los binarios de varias plataformas
+// (carpeta `plataformas/`, al lado del repo). Si los de esta faltan o son de
+// otra, se copian: es lo que permite que el mismo paquete sirva en Windows y
+// en macOS.
+const PLATAFORMAS = path.join(RAIZ, '..', 'plataformas');
+
+/**
+ * El ejecutable de Electron que espera cada plataforma: lo lee el propio
+ * paquete electron de su `path.txt`.
+ *
+ * @param {string} plataforma
+ * @returns {string}
+ */
+function rutaElectron(plataforma) {
+  if (plataforma.startsWith('win32')) return 'electron.exe';
+  if (plataforma.startsWith('darwin')) return 'Electron.app/Contents/MacOS/Electron';
+  return 'electron';
+}
 
 /**
  * Corre un comando y devuelve si terminó bien.
@@ -75,6 +97,37 @@ function esbuildListo() {
   return resultado.status === 0;
 }
 
+/**
+ * Copia los binarios de esta plataforma si el paquete los trae.
+ *
+ * @returns {boolean} si encontró y copió algo
+ */
+function copiarBinariosDePlataforma() {
+  const origen = path.join(PLATAFORMAS, PLATAFORMA);
+  if (!existsSync(origen)) {
+    return false;
+  }
+  console.log(`[setup] usando los binarios de ${PLATAFORMA} que trae el paquete...`);
+  for (const [de, a] of [
+    ['electron', path.join(NODE_MODULES, 'electron')],
+    ['esbuild', path.join(NODE_MODULES, '@esbuild')],
+    ['rollup', path.join(NODE_MODULES, '@rollup')],
+  ]) {
+    const fuente = path.join(origen, de);
+    if (!existsSync(fuente)) continue;
+    mkdirSync(a, { recursive: true });
+    // Se copia el CONTENIDO de la carpeta, no la carpeta: con `cpSync(src,
+    // dest)` el source quedaría dentro del destino (electron/electron/...).
+    // Y el destino se borra antes: si existe, `cp` mete el origen adentro.
+    for (const entrada of readdirSync(fuente)) {
+      const destino = path.join(a, entrada);
+      rmSync(destino, { recursive: true, force: true });
+      cpSync(path.join(fuente, entrada), destino, { recursive: true });
+    }
+  }
+  return true;
+}
+
 // 1. El token y el .env.
 if (!correr('node', [SCRIPT_TOKEN])) {
   console.error('[setup] no se pudo preparar el .env');
@@ -100,11 +153,25 @@ if (!existsSync(NODE_MODULES)) {
 // -con una sola locale, por ejemplo- y devolver exit 0 igual. Con la
 // comprobación de antes nomás, eso pasaba desapercibido: el error lo veía
 // Electron recién al arrancar, con un mensaje que no decía de dónde venia.
-const hayBinario = () => existsSync(BINARIO_ELECTRON);
+const hayBinario = () => {
+  if (!existsSync(BINARIO_ELECTRON)) {
+    return false;
+  }
+  // El paquete electron dice en `path.txt` para qué plataforma es su binario:
+  // si no coincide con esta, el binario es de otra plataforma.
+  const pathTxt = path.join(NODE_MODULES, 'electron', 'path.txt');
+  if (!existsSync(pathTxt)) {
+    return false;
+  }
+  return readFileSync(pathTxt, 'utf8').trim() === rutaElectron(PLATAFORMA);
+};
 
 if (hayBinario()) {
   console.log('[setup] el binario de Electron ya está.');
 } else {
+  // Primero: si el paquete trae los binarios de esta plataforma, se usan (no
+  // hace falta ni red ni npm install).
+  copiarBinariosDePlataforma();
   const instalador = path.join(NODE_MODULES, 'electron', 'install.js');
   if (!existsSync(instalador)) {
     console.error(
@@ -119,10 +186,35 @@ if (hayBinario()) {
         intento > 1 ? ' — segundo intento' : ''
       }...`,
     );
-    // Se limpia ELECTRON_SKIP_BINARY_DOWNLOAD: con esa variable puesta, el
-    // instalador de Electron sale con codigo 0 SIN descargar nada y sin decir
-    // nada (un fallo que no se ve en ninguna parte).
-    correr('node', [instalador], { ELECTRON_SKIP_BINARY_DOWNLOAD: '' });
+    // El instalador de Electron sale MUDO en varios casos: con
+    // ELECTRON_SKIP_BINARY_DOWNLOAD sale con codigo 0 sin descargar nada, y con
+    // ELECTRON_OVERRIDE_DIST_PATH extrae en otro lado del disco. Por eso se
+    // limpian las dos y se captura la salida: si falla, el error tiene que
+    // quedar escrito en el log.
+    const salida = spawnSync('node', [instalador], {
+      cwd: RAIZ,
+      encoding: 'utf8',
+      shell: true,
+      env: {
+        ...process.env,
+        ELECTRON_SKIP_BINARY_DOWNLOAD: '',
+        ELECTRON_OVERRIDE_DIST_PATH: '',
+      },
+    });
+    if (salida.stdout && salida.stdout.trim()) {
+      console.log(salida.stdout.trim());
+    }
+    if (salida.stderr && salida.stderr.trim()) {
+      console.error(salida.stderr.trim());
+    }
+    if (salida.signal) {
+      console.error(
+        `[setup] el instalador terminó con la señal ${salida.signal}` +
+          (salida.signal === 'SIGKILL'
+            ? ' (el sistema lo mató: casi siempre falta memoria)'
+            : ''),
+      );
+    }
   }
   if (!hayBinario() && process.env.ELECTRON_MIRROR) {
     // Red que no llega a github.com: el mirror sirve el mismo binario y el
@@ -131,6 +223,7 @@ if (hayBinario()) {
     console.log('[setup] reintentando con ELECTRON_MIRROR...');
     correr('node', [instalador], {
       ELECTRON_SKIP_BINARY_DOWNLOAD: '',
+      ELECTRON_OVERRIDE_DIST_PATH: '',
       ELECTRON_MIRROR: process.env.ELECTRON_MIRROR,
     });
   }
@@ -141,6 +234,15 @@ if (hayBinario()) {
     correr('npm', ['--prefix', 'frontend', 'rebuild', 'electron']);
   }
   if (!hayBinario()) {
+    const interferentes = Object.entries(process.env).filter(([clave]) =>
+      clave.startsWith('ELECTRON_'),
+    );
+    console.error(
+      '[setup] variables ELECTRON_* del entorno que pueden interferir:\n' +
+        (interferentes.length
+          ? interferentes.map(([clave, valor]) => `    ${clave}=${valor}`).join('\n')
+          : '    (ninguna)'),
+    );
     console.error(
       '[setup] no se pudo bajar el binario de Electron.\n' +
         '  El binario se descarga de github.com/electron/electron/releases\n' +
