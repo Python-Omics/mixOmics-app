@@ -70,20 +70,43 @@ if (!existsSync(NODE_MODULES)) {
 }
 
 // 3. El binario de Electron.
-if (!existsSync(BINARIO_ELECTRON)) {
-  console.log(
-    '[setup] bajando el binario de Electron (npm >= 11.19 bloquea su postinstall)...',
-  );
+//
+// Se comprueba ANTES y DESPUÉS de instalar, y se reintenta una vez. La razón:
+// npm >= 11.19 no corre el postinstall del paquete `electron` (por eso este
+// paso existe), pero una extracción interrumpida puede dejar `dist/` a medias
+// -con una sola locale, por ejemplo- y devolver exit 0 igual. Con la
+// comprobación de antes nomás, eso pasaba desapercibido: el error lo veía
+// Electron recién al arrancar, con un mensaje que no decía de dónde venia.
+const hayBinario = () => existsSync(BINARIO_ELECTRON);
+
+if (hayBinario()) {
+  console.log('[setup] el binario de Electron ya está.');
+} else {
   const instalador = path.join(NODE_MODULES, 'electron', 'install.js');
-  if (!existsSync(instalador) || !correr('node', [instalador])) {
+  if (!existsSync(instalador)) {
     console.error(
-      '[setup] no se pudo bajar el binario de Electron. Probá:\n' +
+      '[setup] falta el instalador de Electron. Probá:\n' +
         '  rm -rf frontend/node_modules/electron && npm --prefix frontend install',
     );
     process.exit(1);
   }
-} else {
-  console.log('[setup] el binario de Electron ya está.');
+  for (let intento = 1; intento <= 2 && !hayBinario(); intento += 1) {
+    console.log(
+      `[setup] bajando el binario de Electron (npm >= 11.19 bloquea su postinstall)${
+        intento > 1 ? ' — segundo intento' : ''
+      }...`,
+    );
+    correr('node', [instalador]);
+  }
+  if (!hayBinario()) {
+    console.error(
+      '[setup] no se pudo bajar el binario de Electron. Probá:\n' +
+        '  rm -rf frontend/node_modules/electron && npm --prefix frontend install\n' +
+        '  node frontend/node_modules/electron/install.js',
+    );
+    process.exit(1);
+  }
+  console.log('[setup] binario de Electron listo.');
 }
 
 console.log('[setup] listo. Ahora: npm run dev');
