@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="286" height="44" viewBox="0 0 286 44" role="img" aria-label="Descargar el paquete de demostración (5.9 MB)">
+  <title>Descargar el paquete de demostración (5.9 MB)</title>
+  <rect x="0.5" y="0.5" width="285" height="43" rx="8" fill="#20835a"/>
+  <g fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M18 14v13"/>
+    <path d="M12.5 21.5 18 27l5.5-5.5"/>
+    <path d="M11 33h14"/>
+  </g>
+  <text x="42" y="28" fill="#ffffff" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" font-weight="600">Paquete de demostración</text>
+  <text x="272" y="28" fill="#dff7e8" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="500" text-anchor="end">5.9 MB</text>
+</svg>

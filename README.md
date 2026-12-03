@@ -19,7 +19,9 @@ En versiones futuras, y solo con consentimiento explícito, se podrán consultar
 
 ### Opción 1: descargando zip demo
 
-[paquete de demostración](pythomics-demo.zip) (5.9 MB), descomprimir y:
+[![Descargar zip](pythomics-demo.svg)](pythomics-demo.zip)
+
+[Descargar zip](pythomics-demo.zip) (5.9 MB), descomprimir y:
 
 ```bash
 cd mixOmics-app
