@@ -126,18 +126,26 @@ function repararLanzadores() {
 }
 
 /**
- * Si los lanzadores de `node_modules/.bin/` dejaron de ser enlaces.
+ * Si los lanzadores de `node_modules/.bin/` dejaron de estar como deben.
+ *
+ * En POSIX son enlaces simbólicos a los scripts de cada paquete; en Windows
+ * npm genera lanzadores `.cmd`. Un zip armado en Linux trae los enlaces
+ * (o, si no los preserva, archivos sueltos) y en Windows no hay `.cmd`:
+ * `npm run` no encuentra el ejecutable.
  *
  * @returns {boolean}
  */
 function lanzadoresRotos() {
-  const shim = path.join(NODE_MODULES, '.bin', 'esbuild');
+  const shim = path.join(
+    NODE_MODULES,
+    '.bin',
+    process.platform === 'win32' ? 'esbuild.cmd' : 'esbuild',
+  );
   if (!existsSync(shim)) {
     return true;
   }
-  // En Windows npm genera lanzadores .cmd/.ps1 (no symlinks): no hay nada
-  // que reparar y `npm rebuild` no cambia nada.
   if (process.platform === 'win32') {
+    // El .cmd esta: los lanzadores de Windows estan.
     return false;
   }
   return !lstatSync(shim).isSymbolicLink();
