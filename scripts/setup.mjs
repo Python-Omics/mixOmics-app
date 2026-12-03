@@ -43,11 +43,12 @@ const SCRIPT_TOKEN = path.join(RAIZ, 'scripts', 'docker-token.mjs');
  * @param {string[]} args
  * @returns {boolean}
  */
-function correr(comando, args) {
+function correr(comando, args, entorno) {
   const resultado = spawnSync(comando, args, {
     cwd: RAIZ,
     stdio: 'inherit',
     shell: true,
+    env: entorno ? { ...process.env, ...entorno } : process.env,
   });
   return resultado.status === 0;
 }
@@ -118,16 +119,37 @@ if (hayBinario()) {
         intento > 1 ? ' — segundo intento' : ''
       }...`,
     );
-    correr('node', [instalador]);
+    // Se limpia ELECTRON_SKIP_BINARY_DOWNLOAD: con esa variable puesta, el
+    // instalador de Electron sale con codigo 0 SIN descargar nada y sin decir
+    // nada (un fallo que no se ve en ninguna parte).
+    correr('node', [instalador], { ELECTRON_SKIP_BINARY_DOWNLOAD: '' });
+  }
+  if (!hayBinario() && process.env.ELECTRON_MIRROR) {
+    // Red que no llega a github.com: el mirror sirve el mismo binario y el
+    // checksum se sigue verificando contra el checksums.json del paquete
+    // electron (mismo control de integridad que npm).
+    console.log('[setup] reintentando con ELECTRON_MIRROR...');
+    correr('node', [instalador], {
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '',
+      ELECTRON_MIRROR: process.env.ELECTRON_MIRROR,
+    });
+  }
+  if (!hayBinario()) {
+    // Ultimo recurso: el motor de npm, que con el campo `allowScripts` del
+    // package.json tiene permiso para correr el postinstall.
+    console.log('[setup] probando con npm rebuild...');
+    correr('npm', ['--prefix', 'frontend', 'rebuild', 'electron']);
   }
   if (!hayBinario()) {
     console.error(
       '[setup] no se pudo bajar el binario de Electron.\n' +
-        '  El binario se descarga de github.com/electron/electron/releases.\n' +
+        '  El binario se descarga de github.com/electron/electron/releases\n' +
+        '  (el que corresponde a esta plataforma).\n' +
         '  Probalo con:\n' +
         '    curl -sI https://github.com/electron/electron/releases/download/\n' +
-        '  Si la red lo bloquea, se puede usar un mirror:\n' +
-        '    ELECTRON_MIRROR=<url> npm run dev\n' +
+        '  Si la red no llega a GitHub, usá un mirror (el checksum se verifica\n' +
+        '  igual, asi que el binario sigue siendo el original):\n' +
+        '    ELECTRON_MIRROR=<url del mirror> npm run dev\n' +
         '  O reinstallandolo a mano:\n' +
         '    rm -rf frontend/node_modules/electron && npm --prefix frontend install\n' +
         '    node frontend/node_modules/electron/install.js',
