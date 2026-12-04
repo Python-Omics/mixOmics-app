@@ -8,6 +8,7 @@ progreso por etapa, la cancelación, los errores y el aislamiento del proceso.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -19,6 +20,7 @@ from urllib.parse import quote
 
 import pytest
 
+from app import jobs
 from app.api import app
 from app.schemas import Capabilities
 
@@ -592,3 +594,44 @@ def test_el_endpoint_de_figuras_sirve_solo_el_archivo_del_job(
     assert valida.headers["content-type"] == "image/png"
     assert traversal.status_code != 200
     assert b"no-debe-salir" not in traversal.content
+
+
+def test_el_renombrado_atomico_reintenta_si_el_destino_esta_abierto(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """En Windows el renombrado atómico falla con Permission denied si el
+    destino está abierto en otro proceso.
+
+    Es lo que pasa con ``progress.json``: el backend lo abre para leer el
+    progreso mientras el worker hijo lo reescribe, y Windows no permite
+    reemplazar un archivo abierto. Sin reintentar, el job muere.
+    """
+    destino = tmp_path / "progress.json"
+    real = os.replace
+    intentos = {"n": 0}
+
+    class OsFalso:
+        """Delega todo a ``os``, salvo ``replace``, que falla una vez."""
+
+        def __init__(self, real_mod: Any) -> None:
+            self._real = real_mod
+            self._reemplazar = real_mod.replace
+
+        def replace(self, origen: Any, final: Any) -> None:
+            intentos["n"] += 1
+            if intentos["n"] == 1:
+                raise PermissionError(13, "Permission denied")
+            self._reemplazar(origen, final)
+
+        def __getattr__(self, nombre: str) -> Any:
+            return getattr(self._real, nombre)
+
+    monkeypatch.setattr(jobs, "os", OsFalso(jobs.os))
+    jobs.write_json_atomic(destino, {"stage": "fit", "index": 3, "total": 6})
+
+    assert intentos["n"] == 2, "debería reintentar el renombrado"
+    escrito = json.loads(destino.read_text(encoding="utf-8"))
+    assert escrito["stage"] == "fit"
+    # No queda ningún temporal suelto.
+    assert [p.name for p in tmp_path.iterdir()] == ["progress.json"]

@@ -25,6 +25,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -72,6 +73,11 @@ def write_json_atomic(path: Path, payload: Any) -> None:
     Primero se escribe un temporal en el mismo directorio y después se
     renombra con :func:`os.replace`. Un lector concurrente nunca observa un
     JSON a medio escribir.
+
+    En Windows el renombrado falla con ``Permission denied`` si el archivo
+    destino está abierto en otro proceso: el backend abre ``progress.json``
+    para leerlo mientras el worker hijo lo reescribe, y Windows no permite
+    reemplazar un archivo abierto. Por eso el renombrado se reintenta.
     """
     temporal = path.with_name(f"{path.name}.{uuid4().hex[:8]}.tmp")
     try:
@@ -79,13 +85,34 @@ def write_json_atomic(path: Path, payload: Any) -> None:
             json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
-        os.replace(temporal, path)
+        _renombrar(temporal, path)
     except OSError:
         try:
             temporal.unlink(missing_ok=True)
         except OSError:
             pass
         raise
+
+
+def _renombrar(origen: Path, destino: Path, intentos: int = 25) -> None:
+    """Renombra un archivo reintentando si el destino está abierto.
+
+    En Linux el renombrado nunca falla por esto; en Windows sí, y el
+    ``Permission denied`` dura lo que el lector tarda en cerrar el archivo
+    (microsegundos), así que un par de esperas cortas lo resuelven.
+
+    :param origen: archivo temporal ya escrito.
+    :param destino: ruta final.
+    :param intentos: cuántas veces se reintenta antes de rendirse.
+    """
+    for intento in range(intentos):
+        try:
+            os.replace(origen, destino)
+            return
+        except PermissionError:
+            if intento == intentos - 1:
+                raise
+            time.sleep(0.02)
 
 
 def write_error(path: Path, error: ApiError) -> None:
