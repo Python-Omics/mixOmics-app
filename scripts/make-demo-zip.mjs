@@ -175,10 +175,17 @@ function prepararPlataforma(plataforma, destino, ver) {
   const tmp = mkdtempSync(path.join(os.tmpdir(), 'pythomics-plat-'));
   try {
     sh(`unzip -q "${zip}" -d "${tmp}"`);
-    const interna = readdirSync(tmp)[0];
-    cpSync(path.join(tmp, interna), path.join(dir, 'electron', 'dist'), {
-      recursive: true,
-    });
+    // El zip de Electron NO trae carpeta interna: sus archivos están en la
+    // raíz (en linux hay `locales/`, en macOS `Electron.app/`, en windows
+    // los ejecutables sueltos). Si alguna vez viniera con una carpeta, se
+    // usa esa; si no, la raíz entera es el contenido.
+    const entradas = readdirSync(tmp);
+    const conCarpeta =
+      entradas.length === 1 && statSync(path.join(tmp, entradas[0])).isDirectory();
+    const origen = conCarpeta ? path.join(tmp, entradas[0]) : tmp;
+    const destinoDist = path.join(dir, 'electron', 'dist');
+    rmSync(destinoDist, { recursive: true, force: true });
+    cpSync(origen, destinoDist, { recursive: true });
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
