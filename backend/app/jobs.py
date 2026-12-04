@@ -115,6 +115,27 @@ def _renombrar(origen: Path, destino: Path, intentos: int = 25) -> None:
             time.sleep(0.02)
 
 
+def _leer_texto(path: Path, intentos: int = 25) -> str:
+    """Lee un archivo reintentando si está siendo reemplazado.
+
+    Es el otro lado de la misma carrera: en Windows, mientras el escritor
+    renombra el temporal sobre el destino, el archivo queda *delete-pending*
+    y abrirlo falla con ``Permission denied``. La ventana es cortísima, pero
+    el backend consulta el progreso del job en cada ``GET``, así que aparece.
+
+    :param path: archivo a leer.
+    :param intentos: cuántas veces se reintenta antes de rendirse.
+    :returns: el contenido del archivo.
+    """
+    for intento in range(intentos):
+        try:
+            return path.read_text(encoding="utf-8")
+        except PermissionError:
+            if intento == intentos - 1:
+                raise
+            time.sleep(0.02)
+
+
 def write_error(path: Path, error: ApiError) -> None:
     """Escribe un error en el sobre uniforme del protocolo."""
     write_json_atomic(
@@ -439,7 +460,7 @@ class JobManager:
         if not path.is_file():
             return None
         try:
-            return Progress.model_validate_json(path.read_text(encoding="utf-8"))
+            return Progress.model_validate_json(_leer_texto(path))
         except (OSError, ValueError) as exc:
             raise PythomicsError(
                 ErrorCode.E_UNEXPECTED,
@@ -452,7 +473,7 @@ class JobManager:
         if not path.is_file():
             return None
         try:
-            return ModelResult.model_validate_json(path.read_text(encoding="utf-8"))
+            return ModelResult.model_validate_json(_leer_texto(path))
         except (OSError, ValueError) as exc:
             raise PythomicsError(
                 ErrorCode.E_UNEXPECTED,
@@ -465,7 +486,7 @@ class JobManager:
         if not path.is_file():
             return None
         try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
+            payload = json.loads(_leer_texto(path))
             if isinstance(payload, dict) and "error" in payload:
                 payload = payload["error"]
             return ApiError.model_validate(payload)

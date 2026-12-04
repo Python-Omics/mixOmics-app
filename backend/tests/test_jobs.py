@@ -635,3 +635,31 @@ def test_el_renombrado_atomico_reintenta_si_el_destino_esta_abierto(
     assert escrito["stage"] == "fit"
     # No queda ningún temporal suelto.
     assert [p.name for p in tmp_path.iterdir()] == ["progress.json"]
+
+
+def test_la_lectura_reintenta_si_el_archivo_esta_siendo_reemplazado(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """En Windows el destino queda "delete-pending" mientras se renombra el
+    temporal encima: abrirlo en esa ventana falla con Permission denied.
+
+    Es el otro lado de la carrera del protocolo de jobs: el backend consulta
+    el progreso en cada GET, así que el fallo se ve como un 500.
+    """
+    destino = tmp_path / "progress.json"
+    destino.write_text('{"stage": "fit"}', encoding="utf-8")
+    original = Path.read_text
+    intentos = {"n": 0}
+
+    def read_text(self: Path, *args: Any, **kwargs: Any) -> str:
+        intentos["n"] += 1
+        if intentos["n"] == 1:
+            raise PermissionError(13, "Permission denied")
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    leido = jobs._leer_texto(destino)
+
+    assert intentos["n"] == 2, "debería reintentar la lectura"
+    assert json.loads(leido)["stage"] == "fit"

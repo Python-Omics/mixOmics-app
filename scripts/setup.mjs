@@ -25,12 +25,6 @@ import { fileURLToPath } from 'node:url';
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FRONTEND = path.join(RAIZ, 'frontend');
 const NODE_MODULES = path.join(FRONTEND, 'node_modules');
-const BINARIO_ELECTRON = path.join(
-  NODE_MODULES,
-  'electron',
-  'dist',
-  'electron',
-);
 const SCRIPT_TOKEN = path.join(RAIZ, 'scripts', 'docker-token.mjs');
 
 // La plataforma de esta máquina: 'linux-x64', 'win32-x64', 'darwin-arm64'...
@@ -54,6 +48,17 @@ function rutaElectron(plataforma) {
   if (plataforma.startsWith('darwin')) return 'Electron.app/Contents/MacOS/Electron';
   return 'electron';
 }
+
+// El binario de ESTA máquina: en Windows es `electron.exe` y en macOS está
+// dentro de la app. Con la ruta de POSIX hardcodeada, `hayBinario()` daba
+// false siempre en Windows y el setup re-descargaba Electron en cada
+// arranque.
+const BINARIO_ELECTRON = path.join(
+  NODE_MODULES,
+  'electron',
+  'dist',
+  ...rutaElectron(PLATAFORMA).split('/'),
+);
 
 /**
  * Corre un comando y devuelve si terminó bien.
@@ -89,7 +94,12 @@ function correr(comando, args, entorno) {
  * @returns {boolean}
  */
 function esbuildListo() {
-  const binario = path.join(NODE_MODULES, '.bin', 'esbuild');
+  // En Windows el lanzador es `esbuild.cmd`; en POSIX, `esbuild`.
+  const binario = path.join(
+    NODE_MODULES,
+    '.bin',
+    process.platform === 'win32' ? 'esbuild.cmd' : 'esbuild',
+  );
   if (!existsSync(binario)) {
     return false;
   }
