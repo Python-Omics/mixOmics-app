@@ -18,7 +18,10 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { cpSync, createWriteStream, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -236,6 +239,208 @@ const hayBinario = () => {
 // del zip, que no preserva los symlinks).
 repararLanzadores();
 
+/**
+ * Extrae un zip con `yauzl`, sin depender de `unzip` ni de `tar`.
+ *
+ * `extract-zip` (lo que usa el instalador de electron) se CUELGA en silencio
+ * con node 26: se queda esperando y el proceso sale con codigo 0 sin extraer
+ * nada. `yauzl` — su dependencia — se cuelga igual, asi que este camino es
+ * el ultimo recurso: trae un tiempo limite para no dejar el setup colgado.
+ *
+ * @param {string} zip ruta del zip.
+ * @param {string} destino directorio donde se extrae.
+ * @param {number} ms tiempo limite.
+ * @returns {Promise<boolean>} si se extrajo.
+ */
+function extraerZipConYauzl(zip, destino, ms) {
+  return new Promise((resolve) => {
+    let resultado = false;
+    const terminar = (ok) => {
+      resultado = ok || resultado;
+      resolve(resultado);
+    };
+    const reloj = setTimeout(() => terminar(false), ms);
+    reloj.unref?.();
+    // `yauzl` es una dependencia de `extract-zip`, asi que ya esta instalado
+    // DENTRO del paquete electron: se busca a mano porque este archivo es ESM
+    // y esta en otro directorio que el paquete.
+    const rutas = [
+      path.join(NODE_MODULES, 'yauzl'),
+      path.join(NODE_MODULES, 'electron', 'node_modules', 'yauzl'),
+    ];
+    const donde = rutas.find((ruta) => existsSync(path.join(ruta, 'package.json')));
+    if (!donde) {
+      clearTimeout(reloj);
+      terminar(false);
+      return;
+    }
+    const yauzl = createRequire(import.meta.url)(donde);
+    mkdirSync(destino, { recursive: true });
+    yauzl.open(zip, { lazyEntries: true }, (error, archivo) => {
+      if (error) {
+        clearTimeout(reloj);
+        terminar(false);
+        return;
+      }
+      archivo.on('error', () => {
+        clearTimeout(reloj);
+        terminar(false);
+      });
+      archivo.on('end', () => {
+        clearTimeout(reloj);
+        terminar(true);
+      });
+      archivo.on('entry', (entrada) => {
+        // Las carpetas del zip terminan en "/" y se crean con mkdir.
+        if (entrada.fileName.endsWith('/')) {
+          mkdirSync(path.join(destino, entrada.fileName), { recursive: true });
+          archivo.readEntry();
+          return;
+        }
+        const destinoArchivo = path.join(destino, entrada.fileName);
+        mkdirSync(path.dirname(destinoArchivo), { recursive: true });
+        archivo.openReadStream(entrada, (errorFlujo, flujo) => {
+          if (errorFlujo) {
+            archivo.readEntry();
+            return;
+          }
+          const salida = createWriteStream(destinoArchivo);
+          flujo.pipe(salida);
+          salida.on('close', () => archivo.readEntry());
+          salida.on('error', () => archivo.readEntry());
+        });
+      });
+      archivo.readEntry();
+    });
+  });
+}
+
+/**
+ * Extrae un zip con la herramienta del sistema.
+ *
+ * Es el camino principal: `unzip` esta en Linux y macOS, y en Windows se usa
+ * `Expand-Archive` (viene con el sistema) o `tar`, que tambien lee zips.
+ * No dependen de la version de node, que es justo lo que falla con
+ * `extract-zip` en node 26.
+ *
+ * @param {string} zip ruta del zip.
+ * @param {string} destino directorio donde se extrae.
+ * @returns {boolean} si se extrajo.
+ */
+function extraerZipConSistema(zip, destino) {
+  mkdirSync(destino, { recursive: true });
+  if (process.platform === 'win32') {
+    // `Expand-Archive` es de PowerShell y viene con Windows.
+    const powershell = spawnSync(
+      'powershell',
+      [
+        '-NoProfile',
+        '-Command',
+        `Expand-Archive -LiteralPath '${zip}' -DestinationPath '${destino}' -Force`,
+      ],
+      { encoding: 'utf8' },
+    );
+    if (powershell.status === 0) {
+      return true;
+    }
+    // `tar` (bsdtar) tambien lee zips.
+    const tar = spawnSync('tar', ['-xf', zip, '-C', destino], { encoding: 'utf8' });
+    return tar.status === 0;
+  }
+  const unzip = spawnSync('unzip', ['-q', zip, '-d', destino], { encoding: 'utf8' });
+  return unzip.status === 0;
+}
+
+/**
+ * Descarga y extrae el binario de Electron sin pasar por `install.js`.
+ *
+ * El instalador del paquete electron depende de `extract-zip`, que se CUELGA
+ * en silencio con node 26 (se queda esperando y el proceso sale con codigo 0
+ * sin extraer nada). Como `npm run dev` puede correr con cualquier node, el
+ * setup no puede depender de ese camino: descarga el zip, verifica el
+ * checksum contra el `checksums.json` del propio paquete y lo extrae con
+ * `yauzl`. No hace falta ninguna herramienta del sistema.
+ *
+ * @param {string} destino directorio donde queda `dist/`.
+ * @returns {Promise<boolean>} si el binario quedó instalado.
+ */
+async function instalarElectronSinExtractZip(destino) {
+  const paquete = path.join(NODE_MODULES, 'electron');
+  const archivoChecksums = path.join(paquete, 'checksums.json');
+  if (!existsSync(archivoChecksums)) {
+    console.error('[setup] falta el checksums.json del paquete electron.');
+    return false;
+  }
+  const { version } = JSON.parse(readFileSync(path.join(paquete, 'package.json'), 'utf8'));
+  const nombreZip = `electron-v${version}-${PLATAFORMA}.zip`;
+  const checksums = JSON.parse(readFileSync(archivoChecksums, 'utf8'));
+  const checksum = checksums[nombreZip];
+  if (!checksum) {
+    console.error(`[setup] el paquete electron no trae el checksum de ${PLATAFORMA}.`);
+    return false;
+  }
+  // La URL de la release: la misma que usa @electron/get.
+  const base = process.env.ELECTRON_MIRROR
+    ? `${process.env.ELECTRON_MIRROR.replace(/\/$/, '')}/v${version}`
+    : `https://github.com/electron/electron/releases/download/v${version}`;
+  const url = `${base}/${nombreZip}`;
+  const temporal = path.join(os.tmpdir(), nombreZip);
+
+  console.log(`[setup] bajando Electron v${version} (${PLATAFORMA})...`);
+  let respuesta;
+  try {
+    respuesta = await fetch(url, { redirect: 'follow' });
+  } catch (error) {
+    console.error(
+      `[setup] no se pudo bajar ${url}: ${error.message}\n` +
+        '  Si la red no llega a GitHub, usá un mirror (el checksum se verifica igual):\n' +
+        '    ELECTRON_MIRROR=<url del mirror> npm run dev',
+    );
+    return false;
+  }
+  if (!respuesta.ok) {
+    console.error(`[setup] no se pudo bajar ${url} (HTTP ${respuesta.status}).`);
+    return false;
+  }
+  const archivo = createWriteStream(temporal);
+  const cerrado = new Promise((resolve) => archivo.on('close', resolve));
+  for await (const trozo of respuesta.body) {
+    archivo.write(trozo);
+  }
+  archivo.end();
+  await cerrado;
+
+  // El checksum se verifica contra el del paquete electron: si no coincide,
+  // el zip no es el de esta versión y no se usa. Ojo: el `checksums.json`
+  // de electron guarda SHA256 en hex (es el mismo valor del SHASUMS256.txt
+  // de la release), no SHA512.
+  const sha = createHash('sha256');
+  sha.update(readFileSync(temporal));
+  if (sha.digest('hex') !== checksum) {
+    console.error('[setup] el checksum del zip no coincide: se descarta.');
+    rmSync(temporal, { force: true });
+    return false;
+  }
+
+  rmSync(destino, { recursive: true, force: true });
+  let extraido = extraerZipConSistema(temporal, destino);
+  if (!extraido) {
+    // Sin `unzip` (ni `tar`): se usa `yauzl`, con tiempo limite para no
+    // dejar el setup colgado.
+    console.log('[setup] no hay herramienta de descompresión; se usa yauzl...');
+    extraido = await extraerZipConYauzl(temporal, destino, 120000);
+  }
+  rmSync(temporal, { force: true });
+  if (!extraido) {
+    console.error('[setup] no se pudo descomprimir el zip de Electron.');
+    return false;
+  }
+  // El `path.txt` lo usa el paquete electron para saber dónde está el
+  // ejecutable de esta plataforma.
+  writeFileSync(path.join(paquete, 'path.txt'), rutaElectron(PLATAFORMA));
+  return true;
+}
+
 if (hayBinario()) {
   console.log('[setup] el binario de Electron ya está.');
 } else {
@@ -286,16 +491,12 @@ if (hayBinario()) {
       );
     }
   }
-  if (!hayBinario() && process.env.ELECTRON_MIRROR) {
-    // Red que no llega a github.com: el mirror sirve el mismo binario y el
-    // checksum se sigue verificando contra el checksums.json del paquete
-    // electron (mismo control de integridad que npm).
-    console.log('[setup] reintentando con ELECTRON_MIRROR...');
-    correr('node', [instalador], {
-      ELECTRON_SKIP_BINARY_DOWNLOAD: '',
-      ELECTRON_OVERRIDE_DIST_PATH: '',
-      ELECTRON_MIRROR: process.env.ELECTRON_MIRROR,
-    });
+  if (!hayBinario()) {
+    // `install.js` depende de `extract-zip`, que se cuelga en silencio con
+    // node 26. Por eso hay un camino propio que no usa ese modulo: descarga
+    // el zip, verifica el checksum y lo extrae con `yauzl`.
+    console.log('[setup] el instalador no sirvió; se baja el binario a mano...');
+    await instalarElectronSinExtractZip(path.join(NODE_MODULES, 'electron', 'dist'));
   }
   if (!hayBinario()) {
     // Ultimo recurso: el motor de npm, que con el campo `allowScripts` del
