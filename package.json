@@ -24,6 +24,8 @@
     "test:backend": "docker compose --profile test run --rm backend-tests",
     "test:library": "docker compose --profile test run --rm library-tests",
     "test:e2e": "docker compose --profile test run --rm e2e",
-    "test:smoke": "docker compose --profile test run --rm smoke"
+    "test:smoke": "docker compose --profile test run --rm smoke",
+    "diagnostico": "node scripts/diagnostico.mjs",
+    "simular-primera-vez": "node scripts/simular-primera-vez.mjs"
   }
 }

@@ -300,8 +300,12 @@ jobs:
           # necesita para correr el servicio de test.
           load: true
           platforms: linux/amd64
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # El caché de GHA solo en Linux: en Windows el driver "docker" de
+          # buildx no lo soporta ("cache export is not supported with the
+          # docker driver") y el build muere. Sin caché el build tarda lo
+          # que tarda, pero funciona.
+          cache-from: ${{ runner.os == 'Linux' && 'type=gha' || '' }}
+          cache-to: ${{ runner.os == 'Linux' && 'type=gha,mode=max' || '' }}
           # La librería entra como contexto nombrado: es lo mismo que hace
           # el Compose (`additional_contexts: omics: ../omics`).
           build-contexts: |
@@ -309,6 +313,14 @@ jobs:
 
       - name: Suite del backend (contenedor)
         run: docker compose --profile test run --rm backend-tests
+
+      - name: Construir por Compose (el camino del usuario)
+        # `npm run up` hace `docker compose build`: es OTRO camino que el
+        # build-push-action y nunca se probó en Windows. Si este falla, el
+        # usuario no tiene imagen, y sin imagen no hay backend.
+        if: runner.os == 'Windows'
+        working-directory: ${{ github.workspace }}/mixOmics-app
+        run: docker compose build backend
 
   # ────────────────────────────────────────────────────────────────────────────
   # Librería: la suite de `omics/tests/`. Antes no corría en ningún lado.
@@ -637,8 +649,10 @@ jobs:
           tags: pythomics-backend:base
           load: true
           platforms: linux/amd64
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # Igual que en el job del backend: el caché de GHA rompe el build
+          # en Windows con el driver "docker".
+          cache-from: ${{ runner.os == 'Linux' && 'type=gha' || '' }}
+          cache-to: ${{ runner.os == 'Linux' && 'type=gha,mode=max' || '' }}
           build-contexts: |
             omics=${{ github.workspace }}/omics
 
