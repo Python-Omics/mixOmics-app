@@ -87,6 +87,11 @@ const PAQUETES = {
 
 const CACHE = path.join(os.homedir(), '.cache', 'pythomics-demo');
 
+// El temporal va al disco y no a /tmp: en muchas máquinas /tmp es un tmpfs
+// (vive en la RAM) y armar el paquete necesita cerca de 1 GB entre el
+// árbol de trabajo y el zip.
+const TEMPORAL_BASE = existsSync('/var/tmp') ? '/var/tmp' : os.tmpdir();
+
 /**
  * Corre un comando de git y devuelve su stdout.
  *
@@ -172,7 +177,7 @@ function prepararPlataforma(plataforma, destino, ver) {
     `electron-v${ver.electron}-${plataforma}.zip`,
     `https://github.com/electron/electron/releases/download/v${ver.electron}/electron-v${ver.electron}-${plataforma}.zip`,
   );
-  const tmp = mkdtempSync(path.join(os.tmpdir(), 'pythomics-plat-'));
+  const tmp = mkdtempSync(path.join(TEMPORAL_BASE, 'pythomics-plat-'));
   try {
     sh(`unzip -q "${zip}" -d "${tmp}"`);
     // El zip de Electron NO trae carpeta interna: sus archivos están en la
@@ -209,7 +214,7 @@ function prepararPlataforma(plataforma, destino, ver) {
         ` && npm pack "${paquete}@${version}" > /dev/null` +
         ` && mv "${nombreTgz}" "@ARCHIVO@"`,
     );
-    const tmp2 = mkdtempSync(path.join(os.tmpdir(), 'pythomics-pkg-'));
+    const tmp2 = mkdtempSync(path.join(TEMPORAL_BASE, 'pythomics-pkg-'));
     try {
       sh(`tar -xzf "${tgz}" -C "${tmp2}"`);
       cpSync(path.join(tmp2, 'package'), path.join(dir, carpeta, nombre), {
@@ -235,7 +240,7 @@ const COMPLETO = process.argv.includes('--full');
 const MULTI = process.argv.includes('--plataformas');
 const nombre = COMPLETO ? 'pythomics-demo-full.zip' : 'pythomics-demo.zip';
 
-const temporal = mkdtempSync(path.join(os.tmpdir(), 'pythomics-demo-'));
+const temporal = mkdtempSync(path.join(TEMPORAL_BASE, 'pythomics-demo-'));
 const destino = path.join(RAIZ, nombre);
 
 try {
