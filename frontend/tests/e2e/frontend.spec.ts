@@ -226,6 +226,7 @@ test.beforeEach(async ({ page, uploadResponse, block, jobStages, jobError }) => 
     block,
     jobStages,
     jobError,
+    targetValues: clasesDelContrato(),
   });
 });
 
@@ -3076,6 +3077,263 @@ test.describe('Configurar y ejecutar contra el contrato real', () => {
 });
 
 /**
+ * Paleta de las figuras (S1, S2, S3, S4, S5).
+ *
+ * El control vive en el paso de configuración: un color por bloque omico y
+ * uno por clase del target, con paletas predefinidas y un hexadecimal
+ * editable sincronizado con el selector nativo del sistema. La paleta se
+ * guarda en la RECETA (S5): el model request no la lleva.
+ */
+test.describe('Paleta de las figuras', () => {
+  // El job termina en la segunda consulta: estos tests no miran el progreso.
+  test.use({ jobStages: ['queued'] });
+
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/');
+  });
+
+  /** Sube un bloque y llega a la pantalla de configuración. */
+  async function gotoConfigure(page: Page) {
+    await gotoPipeline(page);
+    await uploadCsv(page, 'demo.csv');
+    await page.getByRole('button', { name: es['load.next'] }).click();
+    await expect(page.getByText(es['topbar.step.configure'])).toBeVisible();
+    // La receta se crea sola: el control de paleta la necesita.
+    await expect
+      .poll(
+        async () =>
+          (await readApiCalls(page)).filter((c) => c.path === '/v1/datasets/')
+            .length,
+      )
+      .toBe(1);
+  }
+
+  /** El grupo de colores de los bloques omicos. */
+  function grupoBloques(page: Page) {
+    return page.getByRole('group', { name: es['palette.blockLegend'] });
+  }
+
+  /** El grupo de colores de las clases del target. */
+  function grupoClases(page: Page) {
+    return page.getByRole('group', { name: es['palette.classLegend'] });
+  }
+
+  /** El campo hexadecimal de un bloque o de una clase. */
+  function campoHex(page: Page, nombre: string) {
+    return page.getByLabel(msg('palette.hexLabel', { name: nombre }));
+  }
+
+  /** El selector nativo del sistema de un bloque o de una clase. */
+  function selectorColor(page: Page, nombre: string) {
+    return page.getByLabel(msg('palette.colorLabel', { name: nombre }));
+  }
+
+  test('hay un color por bloque omico y ninguno por clase sin target', async ({
+    page,
+  }) => {
+    await gotoConfigure(page);
+
+    await expect(grupoBloques(page)).toBeVisible();
+    // Un bloque subido, un solo color.
+    await expect(grupoBloques(page).locator('input[type="text"]')).toHaveCount(
+      1,
+    );
+    // Sin variable de clase no hay grupo de clases (S2.3).
+    await expect(grupoClases(page)).toHaveCount(0);
+
+    // El default es el del backend (Tab10).
+    await expect(campoHex(page, 'demo.csv')).toHaveValue('#1f77b4');
+  });
+
+  test('cambia el color de un bloque y lo guarda en la receta', async ({
+    page,
+  }) => {
+    await gotoConfigure(page);
+
+    await campoHex(page, 'demo.csv').fill('#123456');
+
+    // El selector nativo del sistema sigue al hexadecimal (S4.1).
+    await expect(selectorColor(page, 'demo.csv')).toHaveValue('#123456');
+
+    await page.getByRole('button', { name: es['palette.save'] }).click();
+
+    await expect
+      .poll(async () => {
+        const llamadas = await readApiCalls(page);
+        return llamadas.find((c) => /\/palette\/$/.test(c.path))?.body;
+      })
+      .toEqual({
+        block_colors: { 'demo.csv': '#123456' },
+        group_colors: {},
+      });
+  });
+
+  test('el hexadecimal guardado y el selector nativo van sincronizados', async ({
+    page,
+  }) => {
+    await gotoConfigure(page);
+
+    // Mover el selector actualiza el hexadecimal.
+    await selectorColor(page, 'demo.csv').fill('#00ff00');
+    await expect(campoHex(page, 'demo.csv')).toHaveValue('#00ff00');
+
+    // Escribir el hexadecimal actualiza el selector.
+    await campoHex(page, 'demo.csv').fill('#0000ff');
+    await expect(selectorColor(page, 'demo.csv')).toHaveValue('#0000ff');
+  });
+
+  test('una paleta predefinida rellena los colores', async ({ page }) => {
+    await gotoConfigure(page);
+
+    await page.getByRole('radio', { name: 'Set1' }).click();
+
+    await expect(campoHex(page, 'demo.csv')).toHaveValue('#e41a1c');
+    await expect(
+      page.getByRole('radio', { name: 'Set1' }),
+    ).toHaveAttribute('aria-checked', 'true');
+  });
+
+  test('el botón de restaurar devuelve el color por defecto', async ({
+    page,
+  }) => {
+    await gotoConfigure(page);
+
+    await campoHex(page, 'demo.csv').fill('#123456');
+    await page
+      .getByRole('button', {
+        name: msg('palette.restoreDefaultLabel', { name: 'demo.csv' }),
+      })
+      .click();
+
+    await expect(campoHex(page, 'demo.csv')).toHaveValue('#1f77b4');
+  });
+
+  test('un hexadecimal inválido bloquea el envío del análisis', async ({
+    page,
+  }) => {
+    await gotoConfigure(page);
+
+    // Con la alineación confirmada, el análisis se puede lanzar.
+    await page
+      .getByRole('button', { name: es['configure.alignmentConfirm'] })
+      .click();
+    const ejecutar = page.getByRole('button', { name: es['configure.run'] });
+    await expect(ejecutar).toBeEnabled();
+
+    await campoHex(page, 'demo.csv').fill('no-es-un-color');
+
+    // El color inválido se marca en el formulario (S4.2).
+    await expect(campoHex(page, 'demo.csv')).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    await expect(page.getByText(es['palette.invalidSummary'])).toBeVisible();
+
+    // Y el envío queda bloqueado.
+    await expect(ejecutar).toBeDisabled();
+  });
+
+  test('con variable de clase aparece un color por clase', async ({ page }) => {
+    await gotoConfigure(page);
+
+    await page
+      .getByLabel(es['configure.targetColumnLabel'])
+      .selectOption('feature_1');
+    // Las clases se piden al backend: es la única forma de obtenerlas.
+    await expect
+      .poll(
+        async () =>
+          (await readApiCalls(page)).filter((c) =>
+            /\/target\/values\/$/.test(c.path),
+          ).length,
+      )
+      .toBeGreaterThan(0);
+
+    await expect(grupoClases(page)).toBeVisible();
+    // El mock devuelve dos clases: un color por clase.
+    await expect(
+      grupoClases(page).locator('input[type="text"]'),
+    ).toHaveCount(2);
+  });
+
+  test('el análisis no lleva la paleta: la paleta vive en la receta', async ({
+    page,
+  }) => {
+    await gotoConfigure(page);
+
+    await campoHex(page, 'demo.csv').fill('#123456');
+    await page.getByRole('button', { name: es['palette.save'] }).click();
+    await expect
+      .poll(async () =>
+        (await readApiCalls(page)).some((c) => /\/palette\/$/.test(c.path)),
+      )
+      .toBe(true);
+
+    await page
+      .getByRole('button', { name: es['configure.alignmentConfirm'] })
+      .click();
+    const ejecutar = page.getByRole('button', { name: es['configure.run'] });
+    await expect(ejecutar).toBeEnabled();
+    await ejecutar.click();
+
+    const modelo = (await readApiCalls(page)).find(
+      (c) => c.method === 'POST' && c.path === '/v1/model/',
+    );
+    expect(modelo?.body).not.toHaveProperty('palette');
+    expect(modelo?.body).not.toHaveProperty('block_colors');
+    expect(modelo?.body).not.toHaveProperty('group_colors');
+
+    // La trazabilidad lleva la paleta efectivamente usada (S7.3): de qué
+    // salió y qué colores pintaron las figuras.
+    const respuestas = await readApiResponses(page);
+    const job = respuestas.filter((r) => r.path.startsWith('/v1/jobs/')).pop();
+    const provenance = (
+      job?.data as
+        | { result?: { provenance?: { palette?: unknown } } }
+        | undefined
+    )?.result?.provenance;
+    expect(provenance?.palette).toEqual({
+      source: 'recipe',
+      block_colors: { 'demo.csv': '#123456' },
+      group_colors: {},
+    });
+  });
+
+  test('la paleta que se guarda tiene la forma que declara el contrato', async ({
+    page,
+  }) => {
+    const contrato = leerContrato();
+    await gotoConfigure(page);
+
+    await campoHex(page, 'demo.csv').fill('#123456');
+    await page.getByRole('button', { name: es['palette.save'] }).click();
+
+    const llamada = await readApiCalls(page);
+    const cuerpo = llamada.find((c) => /\/palette\/$/.test(c.path))?.body as
+      | Record<string, unknown>
+      | undefined;
+    expect(cuerpo).toBeDefined();
+
+    // El cuerpo canónico vive en el contrato compartido (lo escribe el
+    // backend). Si todavía no está, se comprueba la forma que el renderer
+    // manda: un color por bloque y uno por clase.
+    const canonico = contrato.requests.find(
+      (r) => r.method === 'POST' && r.path.includes('/palette/'),
+    );
+    if (canonico) {
+      expect(Object.keys(cuerpo ?? {}).sort()).toEqual(
+        Object.keys(canonico.body).sort(),
+      );
+    } else {
+      expect(Object.keys(cuerpo ?? {}).sort()).toEqual([
+        'block_colors',
+        'group_colors',
+      ]);
+    }
+  });
+});
+
+/**
  * Etapas del progreso (S30).
  *
  * El progreso es POR ETAPA y sin porcentaje: la barra es indeterminada y
@@ -3237,6 +3495,29 @@ function cuerpoCanonico(
     throw new Error(`El contrato no define la petición '${nombre}'.`);
   }
   return encontrada.body;
+}
+
+/**
+ * Clases del target que declara el contrato compartido.
+ *
+ * El mock devuelve las clases de la variable de clase (el backend las
+ * calcula adentro del worker). Se toman del cuerpo canónico de la paleta
+ * para que el mock y el contrato hablen de las mismas clases.
+ */
+function clasesDelContrato(): string[] {
+  const porDefecto = ['wt', 'ppar'];
+  try {
+    const peticion = leerContrato().requests.find(
+      (r) => r.name === 'setDatasetPalette',
+    );
+    const grupos = peticion?.body?.group_colors as
+      | Record<string, string>
+      | undefined;
+    const clases = grupos ? Object.keys(grupos) : [];
+    return clases.length > 0 ? clases : porDefecto;
+  } catch {
+    return porDefecto;
+  }
 }
 
 /**
@@ -3524,6 +3805,34 @@ test.describe('Costura con el backend real (contrato compartido)', () => {
   }
 
   /**
+   * Completa el control de paleta con los colores del contrato.
+   *
+   * La paleta vive en la receta (S5): el control ofrece un color por
+   * bloque omico y uno por clase del target. Los colores salen del cuerpo
+   * canónico, así que el renderer tiene que producir exactamente esa forma.
+   */
+  async function completarPaletaCanonica(page: Page, contrato: Contract) {
+    const canonico = cuerpoCanonico(contrato, 'setDatasetPalette');
+    const bloques = canonico.block_colors as Record<string, string>;
+    const clases = canonico.group_colors as Record<string, string>;
+
+    for (const [bloque, color] of Object.entries(bloques)) {
+      await page
+        .getByLabel(msg('palette.hexLabel', { name: bloque }))
+        .fill(color);
+    }
+
+    // Las clases solo aparecen si el target ya está fijado.
+    for (const [clase, color] of Object.entries(clases)) {
+      await page
+        .getByLabel(msg('palette.hexLabel', { name: clase }))
+        .fill(color);
+    }
+
+    await page.getByRole('button', { name: es['palette.save'] }).click();
+  }
+
+  /**
    * Recorre el pipeline completo con el dataset de ejemplo del escenario:
    * carga, receta, alineación, variable de clase y modelo.
    *
@@ -3579,6 +3888,13 @@ test.describe('Costura con el backend real (contrato compartido)', () => {
     await esperarLlamada(
       page,
       (c) => c.method === 'POST' && /\/target\/$/.test(c.path),
+    );
+
+    // Y la paleta de las figuras: la que declara el contrato (S5).
+    await completarPaletaCanonica(page, leerContrato());
+    await esperarLlamada(
+      page,
+      (c) => c.method === 'POST' && /\/palette\/$/.test(c.path),
     );
 
     // Y confirma la alineación.
@@ -3666,6 +3982,14 @@ test.describe('Costura con el backend real (contrato compartido)', () => {
       (c) => c.method === 'POST' && /\/target\/$/.test(c.path),
     );
     expect(target?.body).toEqual(cuerpoCanonico(contrato, 'setDatasetTarget'));
+
+    // La paleta de las figuras: viaja en la receta, no en el modelo (S5).
+    const paleta = llamadas.find(
+      (c) => c.method === 'POST' && /\/palette\/$/.test(c.path),
+    );
+    expect(paleta?.body).toEqual(
+      cuerpoCanonico(contrato, 'setDatasetPalette'),
+    );
 
     // Y el modelo: con el identificador de la receta y la semilla, que el
     // contrato declara como variables (el valor depende de la corrida).

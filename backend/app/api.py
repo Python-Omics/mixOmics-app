@@ -33,7 +33,7 @@ from app.auth import TOKEN_HEADER, check_token
 from app.capabilities import probe_capabilities_async
 from app.datasets import DatasetStore
 from app.errors import ErrorCode, PythomicsError
-from app.ingest import SUPPORTED_EXTENSIONS, parse_block
+from app.ingest import SUPPORTED_EXTENSIONS, parse_block, read_column_values
 from app.jobs import JobManager, JobPaths
 from app.paths import resolve_data_dir, resolve_datasets_dir, resolve_jobs_dir
 from app.schemas import (
@@ -53,7 +53,10 @@ from app.schemas import (
     Job,
     JobAccepted,
     ModelRequest,
+    PaletteSpec,
     TargetSpec,
+    TargetValues,
+    es_color_valido,
 )
 
 
@@ -408,6 +411,91 @@ def alinear_dataset(
     return alineacion
 
 
+@app.post(
+    "/v1/datasets/{dataset_id}/palette/",
+    response_model=Dataset,
+    status_code=status.HTTP_200_OK,
+)
+def fijar_paleta(
+    request: Request, dataset_id: str, palette: PaletteSpec
+) -> Dataset:
+    """Guarda la paleta de colores de las figuras de una receta (S5).
+
+    La paleta vive **en la receta**: el usuario la configura una vez por
+    proyecto y todas las corridas de esa receta salen con los mismos
+    colores (S5.2). El worker la lee de la receta cuando corre el análisis.
+
+    Los colores se validan **aquí**, en el borde de la API (S7.1): un
+    hexadecimal (``#RGB``, ``#RRGGBB``, ``#RRGGBBAA``) o un nombre de color
+    de matplotlib. Un color inválido se rechaza con 422 y la receta no se
+    toca: nunca llega al worker, que corre en un subproceso y moriría con
+    un error opaco (S7.2).
+    """
+    store: DatasetStore = request.app.state.DATASET_STORE
+    receta = store.get(dataset_id)
+
+    _validar_paleta(palette)
+    receta.palette = palette
+
+    return store.save(receta)
+
+
+@app.get(
+    "/v1/datasets/{dataset_id}/target/values/",
+    response_model=TargetValues,
+    status_code=status.HTTP_200_OK,
+)
+def obtener_valores_del_target(
+    request: Request, dataset_id: str
+) -> TargetValues:
+    """Lista los valores distintos de la variable de clase de una receta.
+
+    Es lo que permite elegir **un color por clase** (S2.1): hoy las clases
+    las calcula el worker adentro del subproceso y no hay ninguna forma de
+    obtenerlas por API. La vista previa de la ingesta trae cinco filas, así
+    que no alcanza.
+
+    Se lee **solo** la columna del target del archivo del bloque, no la
+    matriz entera, y la cantidad de valores se topa (S2.1).
+    """
+    store: DatasetStore = request.app.state.DATASET_STORE
+    receta = store.get(dataset_id)
+
+    target = receta.target
+    if target is None:
+        raise PythomicsError(
+            ErrorCode.E_TARGET_NOT_SET,
+            detail={"dataset_id": dataset_id},
+        )
+
+    _validar_target(receta.blocks, target)
+
+    bloque = next(
+        (
+            candidato
+            for candidato in receta.blocks
+            if candidato.name == target.block
+        ),
+        None,
+    )
+    if bloque is None:
+        raise PythomicsError(
+            ErrorCode.E_TARGET_COLUMN_MISSING,
+            detail={"block": target.block, "column": target.column},
+        )
+
+    data_dir = Path(request.app.state.DATA_DIR)
+    ruta = _resolver_bloque(data_dir, bloque.name)
+
+    valores = read_column_values(ruta, bloque.name, target.column)
+
+    return TargetValues(
+        block=target.block,
+        column=target.column,
+        values=valores,
+    )
+
+
 @app.delete(
     "/v1/datasets/{dataset_id}/",
     response_model=DeleteResponse,
@@ -508,6 +596,39 @@ def _validar_target(bloques: list[BlockRef], target: TargetSpec) -> None:
                 "available_blocks": sorted(nombres),
             },
         )
+
+
+def _validar_paleta(palette: PaletteSpec) -> None:
+    """Comprueba que todos los colores de la paleta tengan un formato válido.
+
+    Se acepta un hexadecimal (``#RGB``, ``#RRGGBB`` o ``#RRGGBBAA``) o un
+    nombre de color de matplotlib (S1.3). Un color inválido se rechaza
+    **aquí**, en el borde de la API (S7.1): si llegara al worker, el job
+    moriría en el subproceso con un error opaco (S7.2).
+    """
+    for eje, colores in (
+        ("block_colors", palette.block_colors),
+        ("group_colors", palette.group_colors),
+    ):
+        invalidos = {
+            nombre: color
+            for nombre, color in colores.items()
+            if not es_color_valido(color)
+        }
+        if invalidos:
+            raise PythomicsError(
+                ErrorCode.E_INVALID_COLOR,
+                detail={
+                    "axis": eje,
+                    "invalid_colors": invalidos,
+                    "allowed_formats": [
+                        "#RGB",
+                        "#RRGGBB",
+                        "#RRGGBBAA",
+                        "matplotlib_color_name",
+                    ],
+                },
+            )
 
 
 def _bloques_seleccionados(receta: Dataset, nombres: list[str]) -> list[BlockRef]:

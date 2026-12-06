@@ -12,6 +12,7 @@ import type {
   BackendModelType,
   Dataset,
   ModelRequest,
+  PaletteSpec,
   TargetSpec,
 } from '../lib/types';
 import { useTranslate } from '../i18n';
@@ -49,6 +50,18 @@ export function ConfigurePage({ onBack, onNext }: Props) {
   const [preparando, setPreparando] = useState(true);
   const [ejecutando, setEjecutando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /**
+   * Clases distintas de la variable de clase (S2.1).
+   *
+   * Vienen de `GET /v1/datasets/{id}/target/values/`: es la única forma de
+   * obtenerlas por API (el worker las calcula adentro y el resultado del
+   * análisis no las expone).
+   */
+  const [clasesTarget, setClasesTarget] = useState<string[]>([]);
+  /** La paleta se está guardando en la receta. */
+  const [guardandoPaleta, setGuardandoPaleta] = useState(false);
+  /** La paleta quedó guardada (confirmación para el usuario). */
+  const [paletaGuardada, setPaletaGuardada] = useState(false);
   const t = useTranslate();
 
   /** Traduce el error de una respuesta no exitosa del backend. */
@@ -61,6 +74,36 @@ export function ConfigurePage({ onBack, onNext }: Props) {
       });
     },
     [t],
+  );
+
+  /**
+   * Carga las clases distintas de la variable de clase (S2.1).
+   *
+   * Si la petición falla, el control de clases no se muestra: la paleta es
+   * opcional y no puede bloquear el análisis.
+   */
+  const cargarClasesTarget = useCallback(
+    async (recetaId: string, objetivo: TargetSpec) => {
+      try {
+        const res = await api.getTargetValues(recetaId);
+        if (!res.ok || !res.data) {
+          setClasesTarget([]);
+          return;
+        }
+        // El backend puede devolver otra columna: se ignora.
+        if (
+          res.data.block !== objetivo.block ||
+          res.data.column !== objetivo.column
+        ) {
+          setClasesTarget([]);
+          return;
+        }
+        setClasesTarget(res.data.values);
+      } catch {
+        setClasesTarget([]);
+      }
+    },
+    [],
   );
 
   /**
@@ -105,6 +148,11 @@ export function ConfigurePage({ onBack, onNext }: Props) {
 
       setDataset(receta);
       setTarget(receta.target);
+
+      // Las clases del target las necesita el control de paleta.
+      if (receta.target) {
+        await cargarClasesTarget(receta.id, receta.target);
+      }
 
       // El bloque de la variable de clase: el de fenotipo si lo hay.
       const bloques = receta.blocks;
@@ -183,10 +231,39 @@ export function ConfigurePage({ onBack, onNext }: Props) {
         return;
       }
       if (res.data) setDataset(res.data);
+      await cargarClasesTarget(dataset.id, nuevo);
     } catch (err) {
       setError(
         t('configure.backendUnreachable', { detail: (err as Error).message }),
       );
+    }
+  };
+
+  /**
+   * Guarda la paleta de las figuras en la receta (S5.1).
+   *
+   * El análisis se encola DESPUÉS y usa la paleta guardada: el
+   * `ModelRequest` no lleva la paleta (viaja con la receta).
+   */
+  const guardarPaleta = async (palette: PaletteSpec) => {
+    if (!dataset) return;
+    setGuardandoPaleta(true);
+    setPaletaGuardada(false);
+    setError(null);
+    try {
+      const res = await api.savePalette(dataset.id, palette);
+      if (!res.ok) {
+        setError(describirError(res));
+        return;
+      }
+      if (res.data) setDataset(res.data);
+      setPaletaGuardada(true);
+    } catch (err) {
+      setError(
+        t('configure.backendUnreachable', { detail: (err as Error).message }),
+      );
+    } finally {
+      setGuardandoPaleta(false);
     }
   };
 
@@ -409,6 +486,7 @@ export function ConfigurePage({ onBack, onNext }: Props) {
                   // variable de clase se vuelve a fijar.
                   setTargetColumn('');
                   setTarget(null);
+                  setClasesTarget([]);
                 }}
               >
                 {(dataset?.blocks ?? []).map((bloque) => (
@@ -448,7 +526,15 @@ export function ConfigurePage({ onBack, onNext }: Props) {
           onValidChange={setModelValid}
           supervisedAvailable={Boolean(target)}
           blocks={dataset?.blocks ?? []}
+          palette={dataset?.palette ?? null}
+          paletteClasses={clasesTarget}
+          onSavePalette={guardarPaleta}
+          paletteSaving={guardandoPaleta}
         />
+
+        {paletaGuardada && (
+          <p className="text-sm text-pharma-700">{t('palette.saved')}</p>
+        )}
       </section>
 
       <footer className="flex justify-between pt-2">

@@ -40,8 +40,10 @@ from typing import Any, Callable
 import numpy as np
 import pandas as pd
 
+from app.datasets import DatasetStore
 from app.errors import ErrorCode, PythomicsError
 from app.jobs import write_error, write_json_atomic
+from app.paths import DATASETS_SUBDIR
 from app.schemas import (
     Biomarker,
     BlockRef,
@@ -49,10 +51,12 @@ from app.schemas import (
     Figure,
     JobSpec,
     ModelResult,
+    PaletteSpec,
     Progress,
     Provenance,
     TargetSpec,
     VariableLoading,
+    es_color_valido,
 )
 
 #: Registrador del worker. Los avisos salen por stderr, que el proceso
@@ -175,6 +179,11 @@ class _FittedDiablo:
     ``model`` es el ``DIABLOWrapper`` de la biblioteca: expone los variates
     (``transform``), los loadings (``loadings_``), los nombres de las
     variables (``names_``) y los biomarcadores (``get_biomarkers``).
+
+    ``palette`` es la paleta de colores del proyecto (S5): vive en la
+    receta y viaja con el ajuste para que las figuras la usen. ``None``
+    cuando el proyecto no define paleta: las figuras se dibujan con los
+    defaults de siempre (S8.1).
     """
 
     model: Any
@@ -185,6 +194,7 @@ class _FittedDiablo:
     n_components: int
     design: list[list[float]]
     keepX: dict[str, list[int]] | None
+    palette: PaletteSpec | None = None
 
 
 def _write_progress(path: Path, stage: str) -> None:
@@ -638,6 +648,7 @@ def _fit_diablo(
     design: list[list[float]] | None,
     keepX: dict[str, list[int]] | None,
     seed: int | None,
+    paleta: PaletteSpec | None = None,
 ) -> _FittedDiablo:
     """Ajusta el ``DIABLOWrapper`` con los bloques de variables y la clase.
 
@@ -690,6 +701,7 @@ def _fit_diablo(
         n_components=n_components,
         design=design_efectivo,
         keepX=keepX_efectivo,
+        palette=paleta,
     )
 
 
@@ -856,6 +868,9 @@ def _resultado_diablo(
         preprocessing=[],
         data_files=huellas,
         data_fingerprint=_fingerprint_combinada(huellas),
+        palette=_paleta_efectiva(
+            fitted.blocks, fitted.classes, fitted.palette
+        ),
         created_at=datetime.now(timezone.utc).isoformat(),
     )
 
@@ -1055,13 +1070,33 @@ def _metadata_figura(
     return pd.DataFrame({target.column: valores}, index=indice), target.column
 
 
+def _clases_del_metadata(metadata: pd.DataFrame, hue: str | None) -> list[str]:
+    """Clases distintas del frame de metadatos, en orden de aparición.
+
+    Es el mismo criterio que usa el worker para las clases del DIABLO
+    (``_clases_de_la_variable``): la paleta se indexa por el valor de la
+    clase, tal como aparece en los datos.
+    """
+    if hue is None or hue not in metadata.columns:
+        return []
+
+    return _clases_de_la_variable(metadata[hue].tolist())
+
+
 def _generar_sample_plot(
     modelo: _FittedModel,
     metadata: pd.DataFrame,
     hue: str | None,
     ruta: Path,
+    colores_clase: dict[str, str] | None = None,
 ) -> Figure:
     """Genera el sample plot de un bloque y lo guarda como PNG.
+
+    ``colores_clase`` es la paleta del proyecto para las clases: cuando
+    viene, el sample plot se colorea con esos colores (S6.5). Cuando no
+    viene, la figura se dibuja con el default de la biblioteca (la paleta
+    ``Set1`` de seaborn): pasarle ``palette=None`` cambiaría los colores
+    de hoy (S8.1).
 
     La importación de matplotlib y de la biblioteca de figuras es **local**:
     el proceso de la API no debe cargar ninguno de los dos.
@@ -1082,12 +1117,21 @@ def _generar_sample_plot(
             detail={"reason": "visualizations_not_available"},
         ) from exc
 
-    figura, _ = plot_pca(
-        modelo.estimator,
-        metadata,
-        hue=hue,
-        title="PCA sample plot",
-    )
+    if colores_clase is None:
+        figura, _ = plot_pca(
+            modelo.estimator,
+            metadata,
+            hue=hue,
+            title="PCA sample plot",
+        )
+    else:
+        figura, _ = plot_pca(
+            modelo.estimator,
+            metadata,
+            hue=hue,
+            title="PCA sample plot",
+            palette=colores_clase,
+        )
 
     try:
         figura.savefig(ruta, format="png")
@@ -1108,10 +1152,11 @@ def _generar_sample_plot(
 
 def _build_figures(
     fitted: list[_FittedModel],
-    bloques: list[_LoadedBlock],
-    target: TargetSpec | None,
-    sample_ids: list[str],
+    metadata: pd.DataFrame,
+    hue: str | None,
     directorio: Path,
+    *,
+    paleta: PaletteSpec | None = None,
 ) -> list[Figure]:
     """Genera las figuras del análisis y las deja en el directorio del job.
 
@@ -1121,11 +1166,20 @@ def _build_figures(
     El sample plot es **bidimensional**: con un solo componente no hay segundo
     eje que dibujar, así que en ese caso no se genera figura (queda avisado
     en el log del worker) y el resultado no se pierde.
+
+    El sample plot se colorea por **clase**, no por bloque: hay uno por
+    bloque, así que el color de bloque no discrimina (S6.5). La paleta del
+    proyecto se aplica a las clases; sin paleta de clases, la figura usa el
+    default de la biblioteca (S8.1).
     """
     if not fitted:
         return []
 
-    metadata, hue = _metadata_figura(bloques, target, sample_ids)
+    clases = _clases_del_metadata(metadata, hue)
+    colores_clase: dict[str, str] | None = None
+    if paleta is not None and paleta.group_colors:
+        colores_clase = _resolver_colores_clase(clases, paleta)
+
     figuras: list[Figure] = []
     usados: set[str] = set()
 
@@ -1151,6 +1205,7 @@ def _build_figures(
                 metadata,
                 hue,
                 directorio / f"{nombre}.png",
+                colores_clase,
             )
         )
 
@@ -1180,6 +1235,7 @@ def _figura_biomarkers(fitted: _FittedDiablo, ruta: Path) -> Figure:
     figura, _ = plot_biomarkers(
         fitted.model,
         comp=1,
+        block_colors=_colores_de_bloques_si_hay_paleta(fitted),
         title="Biomarker loadings",
     )
 
@@ -1221,15 +1277,13 @@ def _figura_circos(fitted: _FittedDiablo, ruta: Path) -> Figure:
             detail={"reason": "visualizations_not_available"},
         ) from exc
 
-    colores = {
-        clase: COLORES_CLASES[indice % len(COLORES_CLASES)]
-        for indice, clase in enumerate(fitted.classes)
-    }
+    colores = _colores_de_clases(fitted)
 
     figura, _ = plot_circos(
         fitted.model,
         cutoff=0.5,
         components=(1, max(1, min(2, fitted.n_components))),
+        block_colors=_colores_de_bloques_si_hay_paleta(fitted),
         group_colors=colores,
         title="Circos plot",
     )
@@ -1400,18 +1454,175 @@ def _modelo_recortado(
 
 def _colores_de_clases(fitted: _FittedDiablo) -> dict[str, str]:
     """Un color por clase del análisis, para colorear filas o grupos."""
-    return {
-        clase: COLORES_CLASES[indice % len(COLORES_CLASES)]
-        for indice, clase in enumerate(fitted.classes)
-    }
+    return _resolver_colores_clase(fitted.classes, fitted.palette)
 
 
 def _colores_de_bloques(fitted: _FittedDiablo) -> dict[str, str]:
     """Un color por bloque, para colorear columnas o nodos."""
+    return _resolver_colores_bloque(fitted.blocks, fitted.palette)
+
+
+def _colores_de_bloques_si_hay_paleta(
+    fitted: _FittedDiablo,
+) -> dict[str, str] | None:
+    """Los colores por bloque, o ``None`` si el proyecto no define paleta.
+
+    Algunas figuras de la biblioteca usan su propio color por bloque cuando
+    no se le pasan colores (el gris de los sectores del círculo, el azul
+    acero del loading plot). Sin paleta, la figura se dibuja como siempre:
+    pasarle los colores del backend cambiaría la figura de hoy (S8.1). Con
+    paleta, los sectores y los paneles se colorean por bloque (S6.1, S6.2).
+    """
+    if fitted.palette is None:
+        return None
+    return _resolver_colores_bloque(fitted.blocks, fitted.palette)
+
+
+def _resolver_colores_bloque(
+    bloques: list[str],
+    paleta: PaletteSpec | None,
+) -> dict[str, str]:
+    """Un color por bloque: el de la paleta del proyecto o el default.
+
+    Sin paleta, cada bloque toma su color de :data:`COLORES_BLOQUES`, por
+    orden de bloque (S8.1). Con paleta, el color que nombra el usuario
+    gana y los bloques que no nombra siguen con el default.
+    """
+    colores: dict[str, str] = {}
+
+    for indice, bloque in enumerate(bloques):
+        color = COLORES_BLOQUES[indice % len(COLORES_BLOQUES)]
+        if paleta is not None:
+            color = paleta.block_colors.get(bloque, color)
+        colores[bloque] = color
+
+    return colores
+
+
+def _resolver_colores_clase(
+    clases: list[str],
+    paleta: PaletteSpec | None,
+) -> dict[str, str]:
+    """Un color por clase: el de la paleta del proyecto o el default.
+
+    Sin paleta, cada clase toma su color de :data:`COLORES_CLASES`, por
+    orden de clase (S8.1). Con paleta, el color que nombra el usuario gana
+    y las clases que no nombra siguen con el default.
+    """
+    colores: dict[str, str] = {}
+
+    for indice, clase in enumerate(clases):
+        color = COLORES_CLASES[indice % len(COLORES_CLASES)]
+        if paleta is not None:
+            color = paleta.group_colors.get(clase, color)
+        colores[clase] = color
+
+    return colores
+
+
+def _paleta_efectiva(
+    bloques: list[str],
+    clases: list[str],
+    paleta: PaletteSpec | None,
+) -> dict[str, Any]:
+    """La paleta que se usó en las figuras, con los defaults ya resueltos.
+
+    Es lo que queda en la provenance (S7.3): qué colores pintaron las
+    figuras y si vinieron de la receta o de los defaults del backend.
+    """
     return {
-        bloque: COLORES_BLOQUES[indice % len(COLORES_BLOQUES)]
-        for indice, bloque in enumerate(fitted.blocks)
+        "source": "recipe" if paleta is not None else "defaults",
+        "block_colors": _resolver_colores_bloque(bloques, paleta),
+        "group_colors": _resolver_colores_clase(clases, paleta),
     }
+
+
+def _paleta_del_proyecto(palette: PaletteSpec | None) -> PaletteSpec | None:
+    """La paleta del proyecto, o ``None`` si no define ningun color.
+
+    Una paleta vacia (sin bloques ni clases) es como no tener paleta: las
+    figuras se dibujan con los defaults de siempre (S8.1).
+    """
+    if palette is None:
+        return None
+    if not palette.block_colors and not palette.group_colors:
+        return None
+    return palette
+
+
+def _paleta_sin_colores_invalidos(
+    palette: PaletteSpec | None,
+) -> PaletteSpec | None:
+    """Deja pasar solo los colores con un formato que la biblioteca entienda.
+
+    La API ya valida los colores (S7.1), pero la receta vive en un
+    archivo de disco que alguien podria editar a mano. Un color invalido
+    que llega al worker tumba el job con un error opaco en el subproceso
+    (S7.2): mejor descartarlo y seguir con los defaults.
+    """
+    if palette is None:
+        return None
+
+    block_colors = {
+        nombre: color
+        for nombre, color in palette.block_colors.items()
+        if es_color_valido(color)
+    }
+    group_colors = {
+        nombre: color
+        for nombre, color in palette.group_colors.items()
+        if es_color_valido(color)
+    }
+
+    if (
+        len(block_colors) != len(palette.block_colors)
+        or len(group_colors) != len(palette.group_colors)
+    ):
+        logger.warning(
+            "La paleta del proyecto trae colores con un formato invalido: "
+            "se descartan y las figuras usan los defaults para esos casos."
+        )
+
+    return PaletteSpec(
+        block_colors=block_colors,
+        group_colors=group_colors,
+    )
+
+
+def _cargar_paleta(dataset_id: str, spec_path: Path) -> PaletteSpec | None:
+    """Lee la paleta de la receta del dataset, si la tiene.
+
+    La paleta vive **en la receta** (S5) y el worker la lee del disco: el
+    ``dataset_id`` viaja en la especificación del job. El directorio de
+    recetas se deduce de la ruta del propio job (``<data_dir>/jobs/<id>/
+    spec.json`` -> ``<data_dir>/datasets``), así que el worker no depende
+    de variables de entorno.
+
+    Si la receta no se puede leer, el análisis sigue con los defaults:
+    perder la paleta no puede tumbar el job.
+    """
+    directorio = spec_path.parent.parent.parent / DATASETS_SUBDIR
+
+    if not directorio.is_dir():
+        logger.warning(
+            "No se encontró el directorio de recetas ('%s'): el análisis "
+            "usa los colores por defecto.",
+            directorio,
+        )
+        return None
+
+    try:
+        receta = DatasetStore(directorio).get(dataset_id)
+    except PythomicsError:
+        logger.warning(
+            "No se pudo leer la receta '%s': el análisis usa los colores "
+            "por defecto.",
+            dataset_id,
+            exc_info=True,
+        )
+        return None
+
+    return _paleta_del_proyecto(_paleta_sin_colores_invalidos(receta.palette))
 
 
 def _figura_heatmap(fitted: _FittedDiablo, ruta: Path) -> Figure | None:
@@ -1676,6 +1887,7 @@ def _build_result(
     seed: int | None,
     bloques: list[_LoadedBlock] | None = None,
     target: TargetSpec | None = None,
+    paleta_efectiva: dict[str, Any] | None = None,
 ) -> ModelResult:
     """Construye el resultado serializable a partir de los ajustes PCA."""
     scores: dict[str, list[list[float]]] = {}
@@ -1732,6 +1944,7 @@ def _build_result(
         preprocessing=[],
         data_files=huellas,
         data_fingerprint=_fingerprint_combinada(huellas),
+        palette=paleta_efectiva or {},
         created_at=datetime.now(timezone.utc).isoformat(),
     )
 
@@ -1770,6 +1983,11 @@ def run_job(spec: JobSpec) -> None:
     _write_progress(progress_path, "preprocess")
     # RF-3 queda fuera del MVP: esta etapa deja constancia y no transforma.
 
+    # La paleta vive en la receta (S5): se lee del disco con el
+    # ``dataset_id`` del job. Sin paleta, las figuras usan los defaults de
+    # siempre (S8.1).
+    paleta = _cargar_paleta(spec.dataset_id, Path(spec.paths.spec))
+
     _write_progress(progress_path, "fit")
     if spec.model.model_type == "DIABLO":
         ajustado = _fit_diablo(
@@ -1779,6 +1997,7 @@ def run_job(spec: JobSpec) -> None:
             design=spec.model.design,
             keepX=spec.model.keepX,
             seed=spec.model.seed,
+            paleta=paleta,
         )
 
         _write_progress(progress_path, "transform")
@@ -1794,6 +2013,9 @@ def run_job(spec: JobSpec) -> None:
     else:
         fitted = _fit_pca(aligned, spec.model.n_components)
 
+        metadata, hue = _metadata_figura(aligned, spec.target, sample_ids)
+        clases = _clases_del_metadata(metadata, hue)
+
         _write_progress(progress_path, "transform")
         result = _build_result(
             fitted,
@@ -1801,15 +2023,18 @@ def run_job(spec: JobSpec) -> None:
             seed=spec.model.seed,
             bloques=aligned,
             target=spec.target,
+            paleta_efectiva=_paleta_efectiva(
+                [modelo.block_name for modelo in fitted], clases, paleta
+            ),
         )
 
         _write_progress(progress_path, "figures")
         result.figures = _build_figures(
             fitted,
-            aligned,
-            spec.target,
-            sample_ids,
+            metadata,
+            hue,
             result_path.parent,
+            paleta=paleta,
         )
 
     # El pico de memoria se mide AL FINAL del job: las figuras (el CIM y la

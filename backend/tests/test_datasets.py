@@ -87,7 +87,16 @@ def test_store_guarda_solo_la_receta_y_no_las_matrices(tmp_path: Path) -> None:
 
     contenido = (store.root / f"{receta.id}.json").read_text(encoding="utf-8")
     guardada = json.loads(contenido)
-    assert set(guardada) == {"id", "blocks", "alignment", "preprocessing", "target"}
+    assert set(guardada) == {
+        "id",
+        "blocks",
+        "alignment",
+        "preprocessing",
+        "target",
+        "palette",
+    }
+    # Una receta nueva no trae paleta: las figuras usan los defaults (S5.4).
+    assert guardada["palette"] is None
     assert set(guardada["blocks"][0]) == CLAVES_BLOQUE
 
 
@@ -278,7 +287,15 @@ def test_crear_dataset_no_devuelve_las_matrices(client: Any, write_block: Any) -
 
     assert respuesta.status_code == 201
     receta = respuesta.json()
-    assert set(receta) == {"id", "blocks", "alignment", "preprocessing", "target"}
+    assert set(receta) == {
+        "id",
+        "blocks",
+        "alignment",
+        "preprocessing",
+        "target",
+        "palette",
+    }
+    assert receta["palette"] is None
     assert set(receta["blocks"][0]) == CLAVES_BLOQUE
     assert "1.5" not in json.dumps(receta)
 

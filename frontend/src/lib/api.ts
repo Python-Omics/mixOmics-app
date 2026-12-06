@@ -13,15 +13,17 @@
  *
  * Los métodos del contrato real (S21):
  *
- * | Método                | Endpoint                        | Devuelve         |
- * | --------------------- | ------------------------------- | ---------------- |
- * | `createDataset`       | POST /v1/datasets/              | `Dataset`        |
- * | `alignDataset`        | POST /v1/datasets/{id}/align/   | `Alignment`      |
- * | `setDatasetTarget`    | POST /v1/datasets/{id}/target/  | `Dataset`        |
- * | `runModel`            | POST /v1/model/                 | `{job_id}`       |
- * | `getJob`              | GET  /v1/jobs/{id}/             | `Job`            |
- * | `cancelJob`           | DELETE /v1/jobs/{id}/           | `{job_id}`       |
- * | `getFigure`           | canal `api:file`                | `{mime, base64}` |
+ * | Método                | Endpoint                               | Devuelve         |
+ * | --------------------- | -------------------------------------- | ---------------- |
+ * | `createDataset`       | POST /v1/datasets/                     | `Dataset`        |
+ * | `alignDataset`        | POST /v1/datasets/{id}/align/          | `Alignment`      |
+ * | `setDatasetTarget`    | POST /v1/datasets/{id}/target/         | `Dataset`        |
+ * | `savePalette`         | POST /v1/datasets/{id}/palette/        | `Dataset`        |
+ * | `getTargetValues`     | GET  /v1/datasets/{id}/target/values/  | `TargetValues`   |
+ * | `runModel`            | POST /v1/model/                        | `{job_id}`       |
+ * | `getJob`              | GET  /v1/jobs/{id}/                    | `Job`            |
+ * | `cancelJob`           | DELETE /v1/jobs/{id}/                  | `{job_id}`       |
+ * | `getFigure`           | canal `api:file`                       | `{mime, base64}` |
  *
  * El renderer NUNCA habla con el puerto del backend: todo pasa por el
  * puente IPC de Electron (S21). `getFigure` además viaja por su propio
@@ -44,7 +46,9 @@ import type {
   JobAccepted,
   KeepXValues,
   ModelRequest,
+  PaletteSpec,
   TargetSpec,
+  TargetValues,
   UploadResponse,
 } from './types';
 import { CATALOG_KEYS, type MessageKey } from '../i18n/messages';
@@ -260,6 +264,42 @@ export const api = {
     withApiError(
       await window.pyxAPI.api.get<Dataset>(
         `/v1/datasets/${encodeURIComponent(datasetId)}/`,
+      ),
+    ),
+
+  /**
+   * Guarda la paleta de las figuras en la receta (S5).
+   *
+   * La paleta vive en la RECETA, no en el modelo: el `ModelRequest` no la
+   * lleva y el análisis usa la que esté guardada (S5.2).
+   *
+   * El backend valida cada color en el borde de la API: uno inválido
+   * vuelve un `422` con el sobre de error uniforme (S7.1).
+   */
+  savePalette: async (
+    datasetId: string,
+    palette: PaletteSpec,
+  ): Promise<ApiResponse<Dataset>> =>
+    withApiError(
+      await window.pyxAPI.api.post<Dataset>(
+        `/v1/datasets/${encodeURIComponent(datasetId)}/palette/`,
+        palette,
+      ),
+    ),
+
+  /**
+   * Valores distintos de la columna objetivo (S2.1).
+   *
+   * Es la única forma de obtener las clases por API: el worker las calcula
+   * adentro y el `ModelResult` no las expone. El renderer los usa para
+   * ofrecer un color por clase antes de correr el análisis.
+   */
+  getTargetValues: async (
+    datasetId: string,
+  ): Promise<ApiResponse<TargetValues>> =>
+    withApiError(
+      await window.pyxAPI.api.get<TargetValues>(
+        `/v1/datasets/${encodeURIComponent(datasetId)}/target/values/`,
       ),
     ),
 

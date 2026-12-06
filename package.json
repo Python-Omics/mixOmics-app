@@ -9,15 +9,16 @@
     "node": ">=20.10"
   },
   "scripts": {
-    "up": "docker compose up -d --wait backend",
+    "up": "node scripts/ensure-backend.mjs",
     "down": "docker compose down",
+    "restart": "docker compose restart backend",
     "logs": "docker compose logs -f",
     "status": "docker compose ps",
     "token": "node scripts/docker-token.mjs",
     "setup": "node scripts/setup.mjs",
     "build": "docker compose build",
     "shell": "docker compose exec backend bash",
-    "dev": "npm run setup && docker compose up -d --wait backend && node scripts/run-electron.mjs",
+    "dev": "npm run setup && npm run up && node scripts/run-electron.mjs",
     "dev:electron": "node scripts/run-electron.mjs",
     "smoke:image": "docker buildx build --build-context omics=../omics -f docker/backend.Dockerfile --target base -t pythomics-backend:base --load . && docker buildx build -f docker/smoke.Dockerfile -t pythomics-smoke:dev --load .",
     "test": "npm run test:backend && npm run test:e2e && npm run test:smoke",

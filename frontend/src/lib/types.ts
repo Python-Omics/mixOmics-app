@@ -237,6 +237,38 @@ export type AlignmentRequest = {
 };
 
 /**
+ * Paleta de las figuras: un color por bloque ómico y uno por clase.
+ *
+ * Es el contrato de `backend/app/schemas.py: PaletteSpec`: los colores son
+ * cadenas (hexadecimal o nombre de color de matplotlib) indexadas por el
+ * nombre del bloque y por el valor de la clase.
+ *
+ * La paleta vive en la RECETA (S5), no en el modelo: el análisis la usa
+ * sin que el renderer la mande en el `ModelRequest`.
+ */
+export type PaletteSpec = {
+  /** Un color por bloque ómico, indexado por el nombre del bloque. */
+  block_colors: Record<string, string>;
+  /** Un color por clase del target, indexado por el valor de la clase. */
+  group_colors: Record<string, string>;
+};
+
+/**
+ * Valores distintos de la columna objetivo.
+ *
+ * Es el contrato de `backend/app/schemas.py: TargetValues`: el renderer los
+ * usa para ofrecer un color por clase antes de correr el análisis (S2).
+ */
+export type TargetValues = {
+  /** Bloque que aporta la variable de clase. */
+  block: string;
+  /** Columna objetivo dentro del bloque. */
+  column: string;
+  /** Valores distintos de la columna, en el orden que los devuelve el backend. */
+  values: string[];
+};
+
+/**
  * Sesión de datos del backend: la receta, nunca las matrices (S29).
  *
  * Las matrices crudas no viajan al renderer (RB-9, RNF-S-3): la receta
@@ -248,6 +280,13 @@ export type Dataset = {
   alignment: Alignment | null;
   preprocessing: PreprocessingStep[];
   target: TargetSpec | null;
+  /**
+   * Paleta de las figuras guardada en la receta (S5).
+   *
+   * `null` si la receta no tiene paleta: en ese caso el backend usa sus
+   * defaults (S5.4) y el renderer muestra esos mismos defaults.
+   */
+  palette: PaletteSpec | null;
 };
 
 /** Bloque solicitado para una receta: el archivo y el rol que tiene. */
@@ -290,6 +329,22 @@ export type DataFileFingerprint = {
 };
 
 /**
+ * Paleta que el backend deja en la trazabilidad del análisis (S7.3).
+ *
+ * Es la paleta EFECTIVAMENTE usada en las figuras, con los defaults ya
+ * resueltos: `source` dice de dónde salió (`recipe` o `defaults`) y los
+ * colores son los que pintaron las figuras.
+ */
+export type PaletteProvenance = {
+  /** `recipe` si la paleta vino de la receta; `defaults` si son los del backend. */
+  source: 'recipe' | 'defaults';
+  /** Un color por bloque omico. */
+  block_colors: Record<string, string>;
+  /** Un color por clase del target. */
+  group_colors: Record<string, string>;
+};
+
+/**
  * Trazabilidad del análisis (RB-7): versiones, semilla, parámetros y receta.
  *
  * `seed` es la semilla EFECTIVA (la pedida o la generada): toda operación
@@ -311,6 +366,13 @@ export type Provenance = {
   data_files: DataFileFingerprint[];
   /** Huella que resume todos los archivos de datos del análisis. */
   data_fingerprint: string | null;
+  /**
+   * Paleta de colores efectivamente usada en las figuras (S7.3).
+   *
+   * El backend la manda con los defaults ya resueltos y dice de dónde
+   * salió: de la receta o de sus defaults.
+   */
+  palette: PaletteProvenance;
   /** Marca de tiempo ISO 8601 de creación del reporte. */
   created_at: string;
 };

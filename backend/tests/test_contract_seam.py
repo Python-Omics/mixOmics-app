@@ -280,6 +280,33 @@ def _fijar_target(
     exigir_campos(contrato, "dataset", respuesta.json())
 
 
+def _valores_del_target(
+    client: Any, contrato: dict[str, Any], dataset_id: str
+) -> dict[str, Any]:
+    """Lista los valores de la variable de clase con la ruta canonica."""
+    canonica = peticion(contrato, "getTargetValues")
+    respuesta = client.get(
+        canonica["path"].replace("{dataset_id}", dataset_id)
+    )
+    assert respuesta.status_code == canonica["status"], respuesta.text
+    exigir_campos(contrato, "targetValues", respuesta.json())
+    return respuesta.json()
+
+
+def _fijar_paleta(
+    client: Any, contrato: dict[str, Any], dataset_id: str
+) -> dict[str, Any]:
+    """Guarda la paleta de las figuras con el cuerpo canonico."""
+    canonica = peticion(contrato, "setDatasetPalette")
+    respuesta = client.post(
+        canonica["path"].replace("{dataset_id}", dataset_id),
+        json=canonica["body"],
+    )
+    assert respuesta.status_code == canonica["status"], respuesta.text
+    exigir_campos(contrato, "palette", respuesta.json())
+    return respuesta.json()
+
+
 def _encolar_modelo(
     client: Any,
     contrato: dict[str, Any],
@@ -331,6 +358,10 @@ def test_el_backend_acepta_los_cuerpos_canonicos_del_renderer(
 
     # La variable de clase queda en la receta.
     _fijar_target(client, contrato, dataset_id)
+
+    # Y con ella, la paleta de las figuras y los valores de la clase.
+    _valores_del_target(client, contrato, dataset_id)
+    _fijar_paleta(client, contrato, dataset_id)
 
     # Y el modelo se encola con el cuerpo canonico.
     job_id = _encolar_modelo(
@@ -436,6 +467,38 @@ def test_el_diablo_acepta_el_cuerpo_canonico(
             "nutrimouse_lipid.csv",
         }
         assert isinstance(biomarcador["loading"], float)
+
+
+def test_la_paleta_y_los_valores_del_target_van_contra_la_api_real(
+    client: Any,
+) -> None:
+    """Las dos rutas nuevas de la paleta funcionan contra la API real.
+
+    La paleta se guarda en la receta y los valores de la variable de clase
+    se listan en el orden en que aparecen: son los dos datos que el
+    renderer necesita para pintar el control de colores.
+    """
+    contrato = cargar_contrato()
+    valores = {"$seed": 42}
+
+    subir_ejemplos(client, contrato)
+    dataset_id = _crear_receta(client, contrato, valores)
+    _alinear(client, contrato, dataset_id, valores, "alignDataset")
+    _alinear(client, contrato, dataset_id, valores, "confirmAlignment")
+    _fijar_target(client, contrato, dataset_id)
+
+    clases = _valores_del_target(client, contrato, dataset_id)
+    assert clases["block"] == "nutrimouse_meta.csv"
+    assert clases["column"] == "genotype"
+    assert sorted(clases["values"]) == ["ppar", "wt"]
+
+    paleta = _fijar_paleta(client, contrato, dataset_id)
+    colores = paleta["palette"]["block_colors"]
+    assert colores["nutrimouse_gene.csv"] == "#e6194b"
+
+    # Y la paleta queda guardada en la receta.
+    receta = client.get(f"/v1/datasets/{dataset_id}/").json()
+    assert receta["palette"] == paleta["palette"]
 
 
 def test_un_cuerpo_divergente_lo_rechaza_el_backend(client: Any) -> None:

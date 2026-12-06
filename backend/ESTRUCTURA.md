@@ -29,6 +29,8 @@ Electron (`window.pyxAPI` → `api:request` → `fetch` a `127.0.0.1:8501`).
 |`/v1/datasets/{dataset_id}/`| GET | Endpoint para obtener una receta de datos|
 |`/v1/datasets/{dataset_id}/target/`| POST | Endpoint para fijar (o cambiar) la variable de clase de una receta|
 |`/v1/datasets/{dataset_id}/align/`| POST | Endpoint para alinear los bloques de una receta por ID de muestra (RF-2)|
+|`/v1/datasets/{dataset_id}/palette/`| POST | Endpoint para guardar la paleta de colores de las figuras de una receta|
+|`/v1/datasets/{dataset_id}/target/values/`| GET | Endpoint para listar los valores distintos de la variable de clase (para elegir sus colores)|
 |`/v1/datasets/{dataset_id}/`| DELETE | Endpoint para borrar una receta de datos|
 
 ### Autenticación
@@ -109,6 +111,26 @@ carga.
 | Rol del bloque | Lo declara el cliente (`block` o `metadata`); no se deduce del tipo de las columnas |
 | Variable de clase | `target` = bloque + columna. En la alta se comprueba que el bloque sea uno de la receta; la columna se valida en la solicitud de modelo |
 | Errores | `E_UNKNOWN_BLOCK` (404) si el nombre no resuelve a un archivo propio, `E_UNKNOWN_DATASET` (404) si la receta no existe, `E_TARGET_COLUMN_MISSING` (422) si el bloque del target no está en la receta |
+
+---
+
+## Paleta de las figuras
+
+Los colores de las figuras son **presentacionales**: no cambian ni un número
+del análisis, así que la paridad numérica (RB-8) no se ve afectada. La paleta
+vive **en la receta** (`palette`), no en la solicitud de modelo: el usuario la
+configura una vez por proyecto y todas las corridas de esa receta salen con
+los mismos colores.
+
+| Concepto | Detalle |
+|----------|---------|
+| Solicitud | `{"block_colors": {"gene": "#e6194b"}, "group_colors": {"control": "#4363d8"}}`. Los dos diccionarios son opcionales: si no viene ninguno, la receta usa los defaults |
+| Un color por bloque | `block_colors` mapea **nombre de bloque omico** → color. El número de bloques lo impone la receta: los bloques con rol `block` |
+| Un color por clase | `group_colors` mapea **valor de la variable de clase** → color. Las clases se listan con `GET /v1/datasets/{dataset_id}/target/values/`, que lee **solo** esa columna del archivo y devuelve **hasta 64** valores en orden de aparición |
+| Formato del color | Hexadecimal (`#RGB`, `#RRGGBB`, `#RRGGBBAA`) o nombre de color de matplotlib. Un color inválido se rechaza con **422** en el borde de la API: nunca llega al worker, que corre en un subproceso y moriría con un error opaco |
+| Defaults | Sin paleta, las figuras usan `COLORES_BLOQUES` y `COLORES_CLASES` del backend: **las figuras no cambian**. Una paleta **parcial** solo pisa los bloques y las clases que nombra: los demás siguen con su default |
+| Dónde se aplica | El worker lee la paleta de la **receta** en el momento del análisis y la pasa a las 5 figuras de `pythomics.visualizations`: `plot_pca` (por clase), `plot_biomarkers` y `plot_network` (por bloque) y `plot_cim` y `plot_circos` (por bloque y por clase). `plot_biomarkers` y `plot_circos` **solo** reciben `block_colors` cuando la receta tiene paleta: hoy ignoran el color de bloque, así que pasarlos siempre cambiaría la figura de hoy |
+| Trazabilidad | La paleta usada queda en el `provenance` del resultado (RB-7) |
 
 ---
 
@@ -221,6 +243,7 @@ El loading plot y el círculo sí usan la API de DIABLO/PLS
 | Con variable de clase | El sample plot se colorea por la clase: el frame de metadatos lleva la columna del target, con el índice en los IDs canónicos de muestra. En el círculo, cada clase tiene su color en el anillo de expresión |
 | Sin variable de clase | El frame de metadatos va vacío, pero con **una fila por muestra**: la biblioteca concatena los scores con los metadatos, y un número de filas distinto deja filas en blanco en el gráfico |
 | Un solo componente | El sample plot del PCA es bidimensional: con un solo componente no se genera figura (queda avisado en el `worker.log`) y el resultado del análisis no se pierde. El DIABLO sí dibuja sus dos figuras con un solo componente |
+| Colores | Los colores salen de la receta: ver [Paleta de las figuras](#paleta-de-las-figuras). Sin paleta, cada figura usa su default de siempre |
 
 ---
 

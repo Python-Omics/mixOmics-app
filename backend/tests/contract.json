@@ -76,6 +76,31 @@
       }
     },
     {
+      "name": "getTargetValues",
+      "descripcion": "Lista los valores distintos de la variable de clase, para elegir un color por clase. No lleva cuerpo: es un GET.",
+      "method": "GET",
+      "path": "/v1/datasets/{dataset_id}/target/values/",
+      "status": 200,
+      "body": {}
+    },
+    {
+      "name": "setDatasetPalette",
+      "descripcion": "Guarda la paleta de colores de las figuras de la receta (un color por bloque omico y uno por clase).",
+      "method": "POST",
+      "path": "/v1/datasets/{dataset_id}/palette/",
+      "status": 200,
+      "body": {
+        "block_colors": {
+          "nutrimouse_gene.csv": "#e6194b",
+          "nutrimouse_lipid.csv": "#4363d8"
+        },
+        "group_colors": {
+          "wt": "#3cb44b",
+          "ppar": "#e6194b"
+        }
+      }
+    },
+    {
       "name": "runModelPca",
       "descripcion": "Encola un PCA (el modelo por defecto de la pantalla de configuracion).",
       "method": "POST",
@@ -147,7 +172,32 @@
         { "path": "blocks[].n_variables", "kind": "integer" },
         { "path": "alignment", "kind": "object", "nullable": true },
         { "path": "preprocessing", "kind": "array" },
-        { "path": "target", "kind": "object", "nullable": true }
+        { "path": "target", "kind": "object", "nullable": true },
+        { "path": "palette", "kind": "object", "nullable": true }
+      ]
+    },
+    "palette": {
+      "descripcion": "Receta con la paleta de las figuras (POST /v1/datasets/{id}/palette/).",
+      "match": [{ "method": "POST", "path": "/v1/datasets/*/palette/" }],
+      "fields": [
+        { "path": "id", "kind": "string" },
+        { "path": "blocks", "kind": "array" },
+        { "path": "blocks[].name", "kind": "string" },
+        { "path": "alignment", "kind": "object", "nullable": true },
+        { "path": "preprocessing", "kind": "array" },
+        { "path": "target", "kind": "object", "nullable": true },
+        { "path": "palette", "kind": "object" },
+        { "path": "palette.block_colors", "kind": "object" },
+        { "path": "palette.group_colors", "kind": "object" }
+      ]
+    },
+    "targetValues": {
+      "descripcion": "Valores distintos de la variable de clase (GET /v1/datasets/{id}/target/values/).",
+      "match": [{ "method": "GET", "path": "/v1/datasets/*/target/values/" }],
+      "fields": [
+        { "path": "block", "kind": "string" },
+        { "path": "column", "kind": "string" },
+        { "path": "values", "kind": "array" }
       ]
     },
     "alignment": {
@@ -254,6 +304,7 @@
         { "path": "result.provenance.params", "kind": "object" },
         { "path": "result.provenance.preprocessing", "kind": "array" },
         { "path": "result.provenance.data_files", "kind": "array" },
+        { "path": "result.provenance.palette", "kind": "object" },
         { "path": "result.provenance.created_at", "kind": "string" }
       ]
     }

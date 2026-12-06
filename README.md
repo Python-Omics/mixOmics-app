@@ -66,8 +66,8 @@ npm run dev
 El comando hace, en orden:
 
 1. **`npm run setup`**: prepara entorno y dependencias.
-2. **`docker compose up -d --wait backend`**: levanta el backend. La primera vez 
-compila la imagen: ~13 min.
+2. **`npm run up`**: levanta el backend y se asegura de que el contenedor corra
+   el código actual. La primera vez compila la imagen: ~13 min.
 3. **La app de escritorio**: launcher lee entorno y abre la ventana.
 
 ## Qué hace la app hoy

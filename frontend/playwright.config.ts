@@ -11,6 +11,8 @@ import type {
   Job,
   JobError,
   ModelResult,
+  PaletteProvenance,
+  PaletteSpec,
   ProgressStage,
   PyxAPI,
   TargetSpec,
@@ -54,6 +56,17 @@ export type InstallApiMockOptions = {
   alignResponse?: ApiResponse<unknown>;
   /** Respuesta alternativa de `POST /v1/datasets/{id}/target/`. */
   targetResponse?: ApiResponse<unknown>;
+  /** Respuesta alternativa de `POST /v1/datasets/{id}/palette/`. */
+  paletteResponse?: ApiResponse<unknown>;
+  /** Respuesta alternativa de `GET /v1/datasets/{id}/target/values/`. */
+  targetValuesResponse?: ApiResponse<unknown>;
+  /**
+   * Clases distintas de la variable de clase que devuelve
+   * `GET /v1/datasets/{id}/target/values/`.
+   *
+   * El backend las calcula adentro del worker: el mock devuelve estas.
+   */
+  targetValues?: string[];
   /** Respuesta alternativa de `POST /v1/model/`. */
   modelResponse?: ApiResponse<unknown>;
   /**
@@ -101,12 +114,35 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
   const DATASET_ID = 'ds_mock000001';
   const JOB_ID = 'job_mock000001';
 
+  /**
+   * Defaults del backend (`COLORES_BLOQUES` y `COLORES_CLASES`): Tab10.
+   *
+   * Van dentro de la función porque esta se serializa y se evalúa dentro
+   * del browser: no puede referenciar constantes del módulo.
+   */
+  const DEFAULT_COLORS = [
+    '#1f77b4',
+    '#ff7f0e',
+    '#2ca02c',
+    '#d62728',
+    '#9467bd',
+    '#8c564b',
+    '#e377c2',
+    '#7f7f7f',
+    '#bcbd22',
+    '#17becf',
+  ];
+
   /** Ruta de la receta: `POST /v1/datasets/`. */
   const DATASETS_PATH = '/v1/datasets/';
   /** Ruta de la alineación: `POST /v1/datasets/{id}/align/`. */
   const ALIGN_PATH = /^\/v1\/datasets\/[^/]+\/align\/$/;
   /** Ruta del target: `POST /v1/datasets/{id}/target/`. */
   const TARGET_PATH = /^\/v1\/datasets\/[^/]+\/target\/$/;
+  /** Ruta de los valores del target: `GET /v1/datasets/{id}/target/values/`. */
+  const TARGET_VALUES_PATH = /^\/v1\/datasets\/[^/]+\/target\/values\/$/;
+  /** Ruta de la paleta: `POST /v1/datasets/{id}/palette/`. */
+  const PALETTE_PATH = /^\/v1\/datasets\/[^/]+\/palette\/$/;
   /** Ruta de una receta: `GET /v1/datasets/{id}/`. */
   const DATASET_PATH = /^\/v1\/datasets\/[^/]+\/$/;
   /** Ruta de un job: `GET|DELETE /v1/jobs/{id}/`. */
@@ -179,6 +215,8 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
   let dataset: Dataset | null = null;
   /** Variable de clase fijada en la receta. */
   let target: TargetSpec | null = null;
+  /** Paleta de las figuras guardada en la receta. */
+  let palette: PaletteSpec | null = null;
   /** Etapa del job en la que está el polling. */
   let poll = 0;
   /** Si el job fue cancelado con `DELETE /v1/jobs/{id}/`. */
@@ -215,6 +253,43 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
       alignment: null,
       preprocessing: [],
       target,
+      palette,
+    };
+  }
+
+  /**
+   * La paleta que el backend deja en la provenance (S7.3).
+   *
+   * Es la paleta EFECTIVAMENTE usada en las figuras, con los defaults ya
+   * resueltos: los colores de la receta si hay, y los del backend si no.
+   */
+  function buildProvenancePalette(): PaletteProvenance {
+    const bloques = dataset?.blocks ?? [];
+    const blockColors: Record<string, string> = {};
+    bloques.forEach((bloque, index) => {
+      blockColors[bloque.name] =
+        palette?.block_colors?.[bloque.name] ??
+        DEFAULT_COLORS[index % DEFAULT_COLORS.length];
+    });
+
+    // Las clases solo existen si la receta tiene variable de clase.
+    const clases = target ? (options.targetValues ?? ['wt', 'ppar']) : [];
+    const groupColors: Record<string, string> = {};
+    clases.forEach((clase, index) => {
+      groupColors[clase] =
+        palette?.group_colors?.[clase] ??
+        DEFAULT_COLORS[index % DEFAULT_COLORS.length];
+    });
+
+    const hayPaleta =
+      palette !== null &&
+      (Object.keys(palette.block_colors).length > 0 ||
+        Object.keys(palette.group_colors).length > 0);
+
+    return {
+      source: hayPaleta ? 'recipe' : 'defaults',
+      block_colors: blockColors,
+      group_colors: groupColors,
     };
   }
 
@@ -287,6 +362,9 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
           },
         ],
         data_fingerprint: 'b'.repeat(64),
+        // La paleta efectivamente usada en las figuras (S7.3): la de la
+        // receta o los defaults del backend, con los colores ya resueltos.
+        palette: buildProvenancePalette(),
         created_at: '2025-01-01T00:00:00Z',
       },
     };
@@ -339,6 +417,18 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
 
   /** Respuesta del GET, según la ruta. */
   function responderGet(path: string): ApiResponse<unknown> {
+    if (TARGET_VALUES_PATH.test(path)) {
+      if (options.targetValuesResponse) {
+        return options.targetValuesResponse;
+      }
+      // Las clases del target: el backend las calcula adentro del worker y
+      // no hay otra forma de obtenerlas por API.
+      return ok(200, {
+        block: target?.block ?? '',
+        column: target?.column ?? '',
+        values: options.targetValues ?? ['wt', 'ppar'],
+      });
+    }
     if (DATASET_PATH.test(path)) {
       return dataset
         ? ok(200, dataset)
@@ -385,6 +475,23 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
       }
       target = (body ?? null) as TargetSpec | null;
       if (dataset) dataset = { ...dataset, target };
+      return dataset
+        ? ok(200, dataset)
+        : { ok: false, status: 404, error: 'dataset no encontrado' };
+    }
+    if (PALETTE_PATH.test(path)) {
+      if (options.paletteResponse) {
+        return options.paletteResponse;
+      }
+      const cuerpo = (body ?? {}) as {
+        block_colors?: Record<string, string>;
+        group_colors?: Record<string, string>;
+      };
+      palette = {
+        block_colors: cuerpo.block_colors ?? {},
+        group_colors: cuerpo.group_colors ?? {},
+      };
+      if (dataset) dataset = { ...dataset, palette };
       return dataset
         ? ok(200, dataset)
         : { ok: false, status: 404, error: 'dataset no encontrado' };

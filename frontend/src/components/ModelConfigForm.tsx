@@ -1,10 +1,12 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { PaletteEditor } from './PaletteEditor';
 import { buildKeepXSelection } from '../lib/api';
 import { useProject } from '../lib/project-state';
 import type {
   BackendModelType,
   BlockRef,
   KeepXValues,
+  PaletteSpec,
 } from '../lib/types';
 import { useTranslate } from '../i18n';
 import type { MessageKey } from '../i18n/messages';
@@ -21,6 +23,23 @@ type Props = {
   supervisedAvailable?: boolean;
   /** Bloques de la receta: de acá salen los nombres y las dimensiones. */
   blocks: BlockRef[];
+  /**
+   * Paleta de las figuras guardada en la receta (`null` si no hay).
+   *
+   * La paleta vive en la receta (S5), no en el estado del proyecto: el
+   * `ModelRequest` no la lleva.
+   */
+  palette?: PaletteSpec | null;
+  /**
+   * Clases distintas del target: una por color (S2).
+   *
+   * Vacío si la receta no tiene variable de clase.
+   */
+  paletteClasses?: string[];
+  /** Guarda la paleta en la receta. */
+  onSavePalette?: (palette: PaletteSpec) => void;
+  /** La paleta se está guardando. */
+  paletteSaving?: boolean;
 };
 
 /**
@@ -186,10 +205,22 @@ export function ModelConfigForm({
   onValidChange,
   supervisedAvailable,
   blocks,
+  palette,
+  paletteClasses,
+  onSavePalette,
+  paletteSaving,
 }: Props) {
   const { state, setModelConfig } = useProject();
   const cfg = state.modelConfig;
   const t = useTranslate();
+
+  /**
+   * Validez de la paleta de las figuras.
+   *
+   * Un hexadecimal inválido bloquea el envío del análisis (S4.2): el
+   * control de paleta avisa cuando cambia.
+   */
+  const [paletaValida, setPaletaValida] = useState(true);
 
   /**
    * El tipo de modelo vive en el estado del proyecto, que es compartido con
@@ -218,7 +249,8 @@ export function ModelConfigForm({
     cfg.n_components >= 1 &&
     cfg.n_components <= 10 &&
     (!requiereClase || supervisedAvailable === true) &&
-    (modelo !== 'DIABLO' || keepXSelection.valid);
+    (modelo !== 'DIABLO' || keepXSelection.valid) &&
+    paletaValida;
 
   /** Actualiza un input y acota su valor al número de variables del bloque. */
   const cambiarKeepX = (blockName: string, raw: string) => {
@@ -306,6 +338,20 @@ export function ModelConfigForm({
         }
         return null;
       })}
+
+      {/*
+        La paleta de las figuras vive en la receta (S5): se edita acá, en
+        el paso de configuración (S5.3), y se aplica sola a cada análisis
+        de esa receta (S5.2).
+      */}
+      <PaletteEditor
+        blocks={blocks}
+        classNames={paletteClasses ?? []}
+        palette={palette ?? null}
+        onSave={onSavePalette}
+        onValidChange={setPaletaValida}
+        saving={paletteSaving}
+      />
 
       {!isValid && (
         <p

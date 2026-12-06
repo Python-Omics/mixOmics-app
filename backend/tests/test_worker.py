@@ -64,7 +64,7 @@ def test_el_worker_registra_las_etapas_en_orden(
     monkeypatch.setattr(
         worker,
         "_build_result",
-        lambda fitted, *, n_components, seed, bloques=None, target=None: resultado,
+        lambda fitted, *, n_components, seed, bloques=None, target=None, paleta_efectiva=None: resultado,
     )
 
     spec = worker.JobSpec.model_validate(

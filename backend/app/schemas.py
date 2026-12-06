@@ -19,9 +19,73 @@ La nomenclatura científica (PCA, DIABLO, keepX, mixOmics) va en inglés; los
 comentarios y docstrings van en español neutro.
 """
 
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+# ------------------------------------------------------------------------------
+# Colores de las figuras
+# ------------------------------------------------------------------------------
+
+#: Formato de un color hexadecimal: ``#RGB``, ``#RRGGBB`` o ``#RRGGBBAA``.
+PATRON_COLOR_HEX = re.compile(
+    r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"
+)
+
+#: Nombres de color de matplotlib que se aceptan en la paleta.
+#:
+#: La lista es **estática** a propósito: el proceso de la API no importa
+#: matplotlib (S30), así que los nombres no se pueden consultar en
+#: caliente. Son los nombres de matplotlib (los de CSS4, los base, los de
+#: la paleta de Tableau y el ciclo ``tab:``). La suite comprueba que la
+#: lista no se desvíe de la de la librería instalada.
+NOMBRES_COLOR_MATPLOTLIB = frozenset(
+    """
+    C0 C1 C2 C3 C4 C5 C6 C7 C8 C9 aliceblue antiquewhite aqua aquamarine
+    azure b beige bisque black blanchedalmond blue blueviolet brown burlywood
+    c cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson
+    cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey
+    darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred
+    darksalmon darkseagreen darkslateblue darkslategray darkslategrey
+    darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue
+    firebrick floralwhite forestgreen fuchsia g gainsboro ghostwhite gold
+    goldenrod gray green greenyellow grey honeydew hotpink indianred indigo
+    ivory k khaki lavender lavenderblush lawngreen lemonchiffon lightblue
+    lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey
+    lightpink lightsalmon lightseagreen lightskyblue lightslategray
+    lightslategrey lightsteelblue lightyellow lime limegreen linen m magenta
+    maroon mediumaquamarine mediumblue mediumorchid mediumpurple
+    mediumseagreen mediumslateblue mediumspringgreen mediumturquoise
+    mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite
+    navy oldlace olive olivedrab orange orangered orchid palegoldenrod
+    palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum
+    powderblue purple r rebeccapurple red rosybrown royalblue saddlebrown
+    salmon sandybrown seagreen seashell sienna silver skyblue slateblue
+    slategray slategrey snow springgreen steelblue tab:blue tab:brown
+    tab:cyan tab:gray tab:green tab:olive tab:orange tab:pink tab:purple
+    tab:red tan teal thistle tomato turquoise violet w wheat white whitesmoke
+    y yellow yellowgreen
+    """.split()
+)
+
+
+def es_color_valido(color: str) -> bool:
+    """¿El color tiene un formato que la biblioteca de figuras entiende?
+
+    Se aceptan dos formatos (S1.3): un hexadecimal (``#RGB``, ``#RRGGBB`` o
+    ``#RRGGBBAA``) o un nombre de color de matplotlib.
+
+    La validación vive en el **borde de la API**: un color inválido se
+    rechaza con 422 y nunca llega al worker, que corre en un subproceso y
+    moriría con un error opaco (S7.1, S7.2).
+    """
+    if not isinstance(color, str) or not color:
+        return False
+    if PATRON_COLOR_HEX.match(color):
+        return True
+    return color in NOMBRES_COLOR_MATPLOTLIB
 
 
 # ------------------------------------------------------------------------------
@@ -565,6 +629,25 @@ class TargetSpec(BaseModel):
     )
 
 
+class PaletteSpec(BaseModel):
+    """Paleta de las figuras: un color por bloque omico y uno por clase."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    block_colors: dict[str, str] = Field(default_factory=dict)
+    group_colors: dict[str, str] = Field(default_factory=dict)
+
+
+class TargetValues(BaseModel):
+    """Valores distintos de la columna objetivo, para elegir sus colores."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    block: str
+    column: str
+    values: list[str]
+
+
 class Dataset(BaseModel):
     """Sesión de datos del backend: la receta, nunca las matrices (S29)."""
 
@@ -589,6 +672,14 @@ class Dataset(BaseModel):
     target: TargetSpec | None = Field(
         default=None,
         description="Variable de clase, si el análisis es supervisado.",
+    )
+    palette: PaletteSpec | None = Field(
+        default=None,
+        description=(
+            "Paleta de colores de las figuras del proyecto (S5). "
+            "None cuando el proyecto no personaliza los colores: las "
+            "figuras usan los defaults del backend."
+        ),
     )
 
 
@@ -801,6 +892,14 @@ class Provenance(BaseModel):
             "Huella SHA-256 que resume todos los archivos de datos. "
             "Es igual en dos corridas que usaron exactamente los mismos "
             "archivos, y distinta en cuanto uno cambia."
+        ),
+    )
+    palette: dict[str, Any] = Field(
+        default_factory=dict,
+        description=(
+            "Paleta de colores efectivamente usada en las figuras (S7.3): "
+            "el origen ('recipe' si la trae la receta, 'defaults' si no), "
+            "el color de cada bloque y el color de cada clase."
         ),
     )
     created_at: str = Field(

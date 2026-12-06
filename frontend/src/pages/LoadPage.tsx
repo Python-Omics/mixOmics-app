@@ -53,6 +53,8 @@ const ERROR_MESSAGE_KEYS = [
   ['E_MODEL_UNKNOWN', 'errors.modelUnknown'],
   ['E_TARGET_COLUMN_MISSING', 'errors.targetColumnMissing'],
   ['E_TARGET_BLOCK_NOT_ALIGNED', 'errors.targetBlockNotAligned'],
+  ['E_INVALID_COLOR', 'errors.invalidColor'],
+  ['E_TARGET_NOT_SET', 'errors.targetNotSet'],
   ['E_R_NOT_AVAILABLE', 'errors.rNotAvailable'],
   ['E_MIXOMICS_NOT_AVAILABLE', 'errors.mixomicsNotAvailable'],
   ['E_WORKER_CRASHED', 'errors.workerCrashed'],

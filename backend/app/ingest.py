@@ -43,6 +43,17 @@ MAX_REPORTED_DUPLICATES = 50
 #: Máximo de nombres de variables expuestos en el resumen del bloque.
 MAX_REPORTED_COLUMNS = 100
 
+#: Máximo de valores distintos que devuelve la lista de clases de un
+#: target.
+#:
+#: La lista se usa para elegir un color por clase: una variable de clase
+#: con cientos de valores no se colorea clase por clase. La lista se topa
+#: y se devuelven los primeros valores en orden de aparición.
+MAX_TARGET_VALUES = 64
+
+#: Cantidad de bytes que se leen del archivo para detectar el separador.
+MUESTRA_DETECTAR_DELIMITADOR = 64 * 1024
+
 _DECIMAL_COMMA_RE = re.compile(r"^[+-]?\d+,\d+$")
 
 
@@ -381,3 +392,72 @@ def _stringify(value: object) -> str:
     except (TypeError, ValueError):
         pass
     return str(value)
+
+
+def read_column_values(
+    path: Path,
+    filename: str,
+    column: str,
+    *,
+    max_values: int = MAX_TARGET_VALUES,
+) -> list[str]:
+    """Lee los valores distintos de una columna, en orden de aparición.
+
+    Es la lectura acotada que necesita la API para listar las clases de la
+    variable de clase: se lee **solo** la columna pedida, no la matriz
+    entera (una matriz de 500 x 20.000 no entra en memoria por una lista de
+    colores).
+
+    Los valores se devuelven como texto y en el orden en que aparecen en el
+    archivo, con el mismo criterio que usa el worker para las clases
+    (``_clases_de_la_variable``). La lista se topa en ``max_values``.
+
+    Raises:
+        PythomicsError: Si la columna no existe en el archivo o si el
+            archivo no se puede leer.
+    """
+    try:
+        with path.open("r", encoding="utf-8-sig", newline="") as archivo:
+            muestra = archivo.read(MUESTRA_DETECTAR_DELIMITADOR)
+    except OSError as exc:
+        raise PythomicsError(
+            ErrorCode.E_UNEXPECTED,
+            detail={"file": filename, "reason": str(exc)},
+        ) from exc
+
+    delimiter = _detect_delimiter(muestra, filename)
+
+    try:
+        frame = pd.read_csv(
+            path,
+            sep=delimiter,
+            dtype=str,
+            keep_default_na=False,
+            usecols=[column],
+        )
+    except ValueError as exc:
+        # ``usecols`` con un nombre que no está en el archivo: la columna de
+        # clase no existe (S38).
+        raise PythomicsError(
+            ErrorCode.E_TARGET_COLUMN_MISSING,
+            detail={"file": filename, "column": column, "reason": str(exc)},
+        ) from exc
+    except (OSError, pd.errors.ParserError) as exc:
+        raise PythomicsError(
+            ErrorCode.E_UNEXPECTED,
+            detail={"file": filename, "reason": str(exc)},
+        ) from exc
+
+    if column not in frame.columns:
+        raise PythomicsError(
+            ErrorCode.E_TARGET_COLUMN_MISSING,
+            detail={"file": filename, "column": column},
+        )
+
+    valores: dict[str, None] = {}
+    for valor in frame[column].tolist():
+        valores.setdefault(_stringify(valor), None)
+        if len(valores) >= max_values:
+            break
+
+    return list(valores)

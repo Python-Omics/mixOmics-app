@@ -47,6 +47,14 @@ class ErrorCode(StrEnum):
     con su encabezado. Sin esa validación, ``pandas`` consume los campos
     sobrantes de una fila como índice y desplaza en silencio los IDs de
     muestra y los valores (caso típico: un CSV con coma decimal).
+
+    ``E_INVALID_COLOR`` se lanza en el borde de la API cuando la paleta de
+    las figuras trae un color que no es un hexadecimal válido ni un nombre
+    de color de matplotlib (S7.1). Un color inválido nunca llega al
+    worker: este corre en un subproceso y el error sería opaco (S7.2).
+
+    ``E_TARGET_NOT_SET`` se lanza cuando se piden los valores de la variable
+    de clase de una receta que todavía no tiene variable de clase.
     """
 
     # Validación de la carga (RB-14, RF-1)
@@ -69,6 +77,10 @@ class ErrorCode(StrEnum):
     # Precondiciones del modelo
     E_MODEL_UNKNOWN = "E_MODEL_UNKNOWN"
     E_TARGET_COLUMN_MISSING = "E_TARGET_COLUMN_MISSING"
+
+    # Precondiciones de la paleta de las figuras (S7.1)
+    E_INVALID_COLOR = "E_INVALID_COLOR"
+    E_TARGET_NOT_SET = "E_TARGET_NOT_SET"
 
     # Precondiciones de la alineación (RF-2, S39)
     E_TARGET_BLOCK_NOT_ALIGNED = "E_TARGET_BLOCK_NOT_ALIGNED"
@@ -121,6 +133,8 @@ HTTP_STATUS_BY_CODE: dict[ErrorCode, int] = {
     ErrorCode.E_JOB_NOT_FOUND: 404,
     ErrorCode.E_MODEL_UNKNOWN: 422,
     ErrorCode.E_TARGET_COLUMN_MISSING: 422,
+    ErrorCode.E_INVALID_COLOR: 422,
+    ErrorCode.E_TARGET_NOT_SET: 404,
     ErrorCode.E_TARGET_BLOCK_NOT_ALIGNED: 422,
     ErrorCode.E_R_NOT_AVAILABLE: 503,
     ErrorCode.E_MIXOMICS_NOT_AVAILABLE: 503,
