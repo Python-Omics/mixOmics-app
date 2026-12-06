@@ -124,13 +124,15 @@ los mismos colores.
 
 | Concepto | Detalle |
 |----------|---------|
-| Solicitud | `{"block_colors": {"gene": "#e6194b"}, "group_colors": {"control": "#4363d8"}}`. Los dos diccionarios son opcionales: si no viene ninguno, la receta usa los defaults |
+| Solicitud | `{"block_colors": {"gene": "#e6194b"}, "group_colors": {"control": "#4363d8"}, "link_colors": ["#e6194b", "#4363d8"], "cmap": "coolwarm"}`. Los cuatro campos son opcionales: si no viene ninguno, la receta usa los defaults |
 | Un color por bloque | `block_colors` mapea **nombre de bloque omico** → color. El número de bloques lo impone la receta: los bloques con rol `block` |
 | Un color por clase | `group_colors` mapea **valor de la variable de clase** → color. Las clases se listan con `GET /v1/datasets/{dataset_id}/target/values/`, que lee **solo** esa columna del archivo y devuelve **hasta 64** valores en orden de aparición |
-| Formato del color | Hexadecimal (`#RGB`, `#RRGGBB`, `#RRGGBBAA`) o nombre de color de matplotlib. Un color inválido se rechaza con **422** en el borde de la API: nunca llega al worker, que corre en un subproceso y moriría con un error opaco |
-| Defaults | Sin paleta, las figuras usan `COLORES_BLOQUES` y `COLORES_CLASES` del backend: **las figuras no cambian**. Una paleta **parcial** solo pisa los bloques y las clases que nombra: los demás siguen con su default |
-| Dónde se aplica | El worker lee la paleta de la **receta** en el momento del análisis y la pasa a las 5 figuras de `pythomics.visualizations`: `plot_pca` (por clase), `plot_biomarkers` y `plot_network` (por bloque) y `plot_cim` y `plot_circos` (por bloque y por clase). `plot_biomarkers` y `plot_circos` **solo** reciben `block_colors` cuando la receta tiene paleta: hoy ignoran el color de bloque, así que pasarlos siempre cambiaría la figura de hoy |
-| Trazabilidad | La paleta usada queda en el `provenance` del resultado (RB-7) |
+| Correlaciones | `link_colors` es una lista de **exactamente dos** colores: `[positivo, negativo]`. Rige los enlaces del círculo de correlaciones y de la red de relevancia. Vacía = los defaults de la biblioteca (`#CE671C` y `#343434`) |
+| Escala de temperatura | `cmap` es el **nombre** de un mapa de matplotlib (11 opciones). Rige el heatmap (CIM) y su "Color Key", que es el mismo mapa. `null` = `Spectral_r`, el de siempre. No existe mapa editable a mano: se elige por nombre |
+| Formato del color | Hexadecimal (`#RGB`, `#RRGGBB`, `#RRGGBBAA`) o nombre de color de matplotlib. Un color inválido se rechaza con **422** (`E_INVALID_COLOR`) y un mapa inexistente con **422** (`E_INVALID_COLORMAP`) en el borde de la API: ninguno de los dos llega al worker, que corre en un subproceso y moriría con un error opaco |
+| Defaults | Sin paleta, las figuras usan `COLORES_BLOQUES` y `COLORES_CLASES` del backend, el `Set1` de seaborn en el sample plot, `Spectral_r` en el CIM y los dos enlaces de la biblioteca: **las figuras no cambian**. Una paleta **parcial** solo pisa lo que nombra |
+| Dónde se aplica | El worker lee la paleta de la **receta** en el momento del análisis y la pasa a las 5 figuras de `pythomics.visualizations`: `plot_pca` (por clase), `plot_biomarkers` y `plot_network` (por bloque) y `plot_cim` y `plot_circos` (por bloque y por clase). `plot_biomarkers` y `plot_circos` **solo** reciben `block_colors` cuando la receta tiene paleta: hoy ignoran el color de bloque, así que pasarlos siempre cambiaría la figura de hoy. `cmap` y `link_colors` se pasan **solo** si la receta los define, por la misma razón |
+| Trazabilidad | La paleta usada (bloques, clases, `cmap` y `link_colors` **efectivos**) queda en el `provenance` del resultado (RB-7) |
 
 ---
 

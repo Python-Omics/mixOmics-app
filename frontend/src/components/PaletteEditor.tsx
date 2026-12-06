@@ -8,8 +8,16 @@ import {
   type PalettePreset,
   type PalettePresetId,
 } from '../lib/palette';
+import {
+  COLORMAP_STOPS,
+  DEFAULT_COLORMAP,
+  DEFAULT_LINK_COLORS,
+  gradienteCss,
+  type ColormapId,
+} from '../lib/colormaps';
 import type { BlockRef, PaletteSpec } from '../lib/types';
 import { useTranslate } from '../i18n';
+import { CloseIcon, WarningIcon } from './icons';
 
 type Props = {
   /**
@@ -62,6 +70,47 @@ function initialGroupColors(
   });
   return colores;
 }
+
+/**
+ * Los dos colores de las correlaciones: los guardados o, si no hay, los
+ * defaults de la librería (S13.3).
+ *
+ * El backend solo acepta una lista vacía o de exactamente dos colores: con
+ * otra cosa la receta no se puede guardar.
+ */
+function initialLinkColors(palette: PaletteSpec | null): [string, string] {
+  const guardados = palette?.link_colors ?? [];
+  if (guardados.length === 2 && guardados.every(isValidColor)) {
+    return [guardados[0], guardados[1]];
+  }
+  return [DEFAULT_LINK_COLORS[0], DEFAULT_LINK_COLORS[1]];
+}
+
+/**
+ * ¿El nombre es uno de los mapas que acepta el backend?
+ *
+ * La lista es la misma que valida `backend/app/schemas.py`: si el backend
+ * no tiene el mapa, el 422 vuelve con `E_INVALID_COLORMAP`.
+ */
+function esColormapValido(id: string | null | undefined): id is ColormapId {
+  return (
+    typeof id === 'string' &&
+    Object.prototype.hasOwnProperty.call(COLORMAP_STOPS, id)
+  );
+}
+
+/** El mapa de temperatura: el guardado o, si no hay, el de siempre (S12.3). */
+function initialCmap(palette: PaletteSpec | null): ColormapId {
+  return esColormapValido(palette?.cmap) ? palette.cmap : DEFAULT_COLORMAP;
+}
+
+/**
+ * Los 11 mapas, en el orden del backend.
+ *
+ * El orden sale del propio `COLORMAP_STOPS`: es el mismo que valida el
+ * backend, así que la lista no puede desincronizarse.
+ */
+const COLORMAP_IDS = Object.keys(COLORMAP_STOPS) as ColormapId[];
 
 /**
  * Indexa una lista de colores por nombre.
@@ -157,8 +206,12 @@ function ColorRow({ name, value, fallback, onChange, onRestore }: ColorRowProps)
       </div>
 
       {invalido && (
-        <p role="alert" className="w-full text-xs text-red-700">
-          {t('palette.invalidHex', { name })}
+        <p role="alert" className="w-full text-xs text-sem-error">
+          {/* Icono + texto: la severidad no depende solo del color. */}
+          <span className="inline-flex items-start gap-1.5">
+            <CloseIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>{t('palette.invalidHex', { name })}</span>
+          </span>
         </p>
       )}
     </li>
@@ -170,8 +223,10 @@ function ColorRow({ name, value, fallback, onChange, onRestore }: ColorRowProps)
  *
  * Un color por bloque ómico (S1) y uno por clase del target (S2), con
  * paletas predefinidas (S3) y un botón para restaurar el default de cada
- * color (S3.4). La paleta se guarda en la receta (S5): el análisis la usa
- * solo, sin que el renderer la mande en el model request.
+ * color (S3.4). Además, los dos canales que también controlan la paleta:
+ * los colores de las correlaciones positiva y negativa (S13) y el mapa de
+ * temperatura del heatmap (S12). La paleta se guarda en la receta (S5): el
+ * análisis la usa solo, sin que el renderer la mande en el model request.
  */
 export function PaletteEditor({
   blocks,
@@ -193,6 +248,12 @@ export function PaletteEditor({
   const [groupColors, setGroupColors] = useState<Record<string, string>>(() =>
     initialGroupColors(classNames, palette),
   );
+  /** Los colores de las correlaciones positiva y negativa (S13). */
+  const [linkColors, setLinkColors] = useState<[string, string]>(() =>
+    initialLinkColors(palette),
+  );
+  /** El mapa de temperatura del heatmap (S12). */
+  const [cmap, setCmap] = useState<ColormapId>(() => initialCmap(palette));
   const [presetId, setPresetId] = useState<PalettePresetId | null>(null);
 
   /**
@@ -209,6 +270,8 @@ export function PaletteEditor({
     const nuevasClases = initialGroupColors(classNames, palette);
     setBlockColors(nuevosBloques);
     setGroupColors(nuevasClases);
+    setLinkColors(initialLinkColors(palette));
+    setCmap(initialCmap(palette));
     // La paleta predefinida se sigue marcando solo si describe los colores
     // nuevos; si no, no hay ninguna marcada.
     setPresetId((previo) => {
@@ -228,7 +291,9 @@ export function PaletteEditor({
   const esValido =
     blockNames.every((name) => isValidColor(blockColors[name] ?? '')) &&
     (!hayClases ||
-      classNames.every((name) => isValidColor(groupColors[name] ?? '')));
+      classNames.every((name) => isValidColor(groupColors[name] ?? ''))) &&
+    // Un color de correlación inválido bloquea el envío también (S4.2).
+    linkColors.every((color) => isValidColor(color));
 
   // Aviso al padre cuando la validez cambia (no en cada render).
   const ultimaValidez = useRef<boolean | null>(null);
@@ -275,11 +340,29 @@ export function PaletteEditor({
     }
   };
 
+  /**
+   * Devuelve un color de correlación al default de la librería (S13.4).
+   *
+   * Los defaults ya son aptos para daltonismo (ΔE00 33.2 protan / 41.0
+   * deutan / 38.7 tritan): no se cambian.
+   */
+  const restaurarLink = (indice: 0 | 1) => {
+    setLinkColors((previos) => {
+      const copia: [string, string] = [previos[0], previos[1]];
+      copia[indice] = DEFAULT_LINK_COLORS[indice];
+      return copia;
+    });
+  };
+
   const guardar = () => {
     if (!esValido || !onSave) return;
     onSave({
       block_colors: { ...blockColors },
       group_colors: { ...groupColors },
+      // Los dos colores de correlación, en orden: positivo y negativo.
+      link_colors: [linkColors[0], linkColors[1]],
+      // El mapa de temperatura del heatmap, por nombre.
+      cmap,
     });
   };
 
@@ -367,12 +450,81 @@ export function PaletteEditor({
         </fieldset>
       )}
 
+      {/* ── Colores de las correlaciones positiva y negativa (S13) ───────── */}
+      <fieldset className="space-y-2">
+        <legend className="label">{t('palette.linkLegend')}</legend>
+        <ul className="space-y-2">
+          <ColorRow
+            name={t('palette.linkPositive')}
+            value={linkColors[0]}
+            fallback={DEFAULT_LINK_COLORS[0]}
+            onChange={(value) =>
+              setLinkColors((previos) => [value, previos[1]])
+            }
+            onRestore={() => restaurarLink(0)}
+          />
+          <ColorRow
+            name={t('palette.linkNegative')}
+            value={linkColors[1]}
+            fallback={DEFAULT_LINK_COLORS[1]}
+            onChange={(value) =>
+              setLinkColors((previos) => [previos[0], value])
+            }
+            onRestore={() => restaurarLink(1)}
+          />
+        </ul>
+      </fieldset>
+
+      {/* ── Escala de temperatura del heatmap (S12) ─────────────────────── */}
+      <fieldset className="space-y-2">
+        <legend className="label">{t('palette.cmapLegend')}</legend>
+        <div
+          role="radiogroup"
+          aria-label={t('palette.cmapLegend')}
+          className="grid grid-cols-2 gap-2 sm:grid-cols-3"
+        >
+          {COLORMAP_IDS.map((id) => {
+            const seleccionado = cmap === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="radio"
+                aria-checked={seleccionado}
+                aria-label={id}
+                onClick={() => setCmap(id)}
+                className={`flex flex-col gap-1.5 rounded-lg border-2 px-2 py-1.5 text-left transition-colors ${
+                  seleccionado
+                    ? 'border-pharma-500 bg-pharma-50'
+                    : 'border-slate-200 bg-white hover:border-pharma-300 hover:bg-pharma-50'
+                }`}
+              >
+                {/* El gradiente es decorativo: el nombre del mapa ya
+                    identifica la opción (S9.2). */}
+                <span
+                  aria-hidden="true"
+                  className="block h-3 w-full rounded"
+                  style={{ backgroundImage: gradienteCss(id) }}
+                />
+                <span className="font-mono text-xs font-medium text-pharma-700">
+                  {id}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+
       {!esValido && (
         <p
           role="alert"
-          className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2"
+          className="text-sm text-sem-warning bg-sem-warning-bg border border-sem-warning-border rounded px-3 py-2"
         >
-          {t('palette.invalidSummary')}
+          {/* Icono + texto: la severidad no depende solo del color. */}
+          <span className="inline-flex items-start gap-2">
+            <WarningIcon className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{t('palette.invalidSummary')}</span>
+          </span>
         </p>
       )}
 

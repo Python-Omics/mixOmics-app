@@ -21,12 +21,37 @@ export type PalettePresetId =
   | 'dark2'
   | 'paired'
   | 'viridis8'
-  | 'viridis10';
+  | 'viridis10'
+  | 'tol-muted'
+  | 'okabe-ito'
+  | 'tol-bright'
+  | 'tol-vibrant'
+  | 'tol-high-contrast';
+
+/**
+ * Cuán separables son estas paletas para un daltónico: medido, pero NO se
+ * muestra en la interfaz (decisión del equipo: en los plots sólo se ven los
+ * colores y el nombre; el indicador de "apto para daltonismo" vive únicamente
+ * en la selección de tema de la app).
+ *
+ * La tabla completa, con el método (CIEDE2000 vía `coloraide` sobre la
+ * simulación dicromática de Machado 2009, severidad 1.0), está en el anexo CVD
+ * de `odd/tasks/plot-color-palette.md`. Resumen del peor par bajo la peor de
+ * las cuatro visiones, usando los primeros N colores (las paletas se usan por
+ * prefijo: 3 bloques toman 3 colores, no 9):
+ *
+ *   aptas:        Tol high-contrast 21.4 · Tol muted 12.3 (hasta 6)
+ *   aceptables:   Tol bright 8.7 · Tol vibrant 8.6
+ *   débiles:      Okabe-Ito 6.4 (cae a 11.5 en 4-5)
+ *   no aptas:     Tab10 1.4 · Paired 1.3 · Dark2 2.3 · Set1 3.2 · Viridis-10 3.9
+ *
+ * El orden de la lista no es arbitrario: las aptas van primero.
+ */
 
 /**
  * Paleta predefinida.
  *
- * El `name` es la nomenclatura de matplotlib (no se traduce: RNF-U-3, la
+ * El `name` es la nomenclatura publicada (no se traduce: RNF-U-3, la
  * nomenclatura científica va en inglés), igual que los nombres de los
  * modelos (`PCA`, `DIABLO`).
  */
@@ -38,13 +63,78 @@ export type PalettePreset = {
 };
 
 /**
- * Paletas predefinidas (S3.1).
+ * Paletas predefinidas (S3.1) y las aptas para daltonismo (S10).
  *
  * - `Viridis` es un colormap SECUENCIAL: está muestreado en N posiciones
- *   equiespaciadas (`viridis(np.linspace(0, 1, N))`). Con los hexcrudos de
+ *   equiespaciadas (`viridis(np.linspace(0, 1, N))`). Con los hex crudos de
  *   la paleta completa los bloques saldrían casi iguales.
+ * - Las cinco primeras (`tol-*`, `okabe-ito`) son paletas publicadas y
+ *   rediseñadas para visión humana no estándar: Tol (SRON/EPS/TN/09-002) y
+ *   Okabe-Ito (popularizada por Wong, Nature Methods 2011). Vienen en un
+ *   orden tal que **los primeros N colores ya son separables**, que es como
+ *   se usan: un DIABLO de 3 bloques toma 3, no 9.
  */
 export const PALETTE_PRESETS: readonly PalettePreset[] = [
+  {
+    id: 'tol-muted',
+    name: 'Tol muted',
+    colors: [
+      '#332288',
+      '#88CCEE',
+      '#44AA99',
+      '#117733',
+      '#999933',
+      '#DDCC77',
+      '#CC6677',
+      '#882255',
+      '#AA4499',
+    ],
+  },
+  {
+    id: 'okabe-ito',
+    name: 'Okabe-Ito',
+    colors: [
+      '#E69F00',
+      '#56B4E9',
+      '#009E73',
+      '#F0E442',
+      '#0072B2',
+      '#D55E00',
+      '#CC79A7',
+      '#999999',
+    ],
+  },
+  {
+    id: 'tol-bright',
+    name: 'Tol bright',
+    colors: [
+      '#4477AA',
+      '#EE6677',
+      '#228833',
+      '#CCBB44',
+      '#66CCEE',
+      '#AA3377',
+      '#BBBBBB',
+    ],
+  },
+  {
+    id: 'tol-vibrant',
+    name: 'Tol vibrant',
+    colors: [
+      '#EE7733',
+      '#0077BB',
+      '#33BBEE',
+      '#EE3377',
+      '#CC3311',
+      '#009988',
+      '#BBBBBB',
+    ],
+  },
+  {
+    id: 'tol-high-contrast',
+    name: 'Tol high-contrast',
+    colors: ['#004488', '#DDAA33', '#BB5566'],
+  },
   {
     id: 'tab10',
     name: 'Tab10',

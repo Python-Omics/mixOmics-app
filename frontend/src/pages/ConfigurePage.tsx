@@ -16,6 +16,7 @@ import type {
   TargetSpec,
 } from '../lib/types';
 import { useTranslate } from '../i18n';
+import { CloseIcon, WarningIcon } from '../components/icons';
 
 type Props = {
   onBack: () => void;
@@ -333,9 +334,13 @@ export function ConfigurePage({ onBack, onNext }: Props) {
       {error && (
         <p
           role="alert"
-          className="text-sm text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2"
+          className="text-sm text-sem-error bg-sem-error-bg border border-sem-error-border rounded px-3 py-2"
         >
-          {error}
+          {/* Icono + texto: la severidad no depende solo del color. */}
+          <span className="inline-flex items-start gap-2">
+            <CloseIcon className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </span>
         </p>
       )}
 
@@ -356,7 +361,12 @@ export function ConfigurePage({ onBack, onNext }: Props) {
         )}
 
         {!preparando && !dataset && (
-          <p className="text-sm text-amber-800">{t('configure.noFiles')}</p>
+          <p className="text-sm text-sem-warning">
+            <span className="inline-flex items-start gap-1.5">
+              <WarningIcon className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{t('configure.noFiles')}</span>
+            </span>
+          </p>
         )}
 
         {dataset && (
@@ -443,8 +453,11 @@ export function ConfigurePage({ onBack, onNext }: Props) {
                     ? t('configure.alignmentConfirming')
                     : t('configure.alignmentConfirm')}
                 </button>
-                <p className="text-sm text-amber-800">
-                  {t('configure.alignmentNeedConfirm')}
+                <p className="text-sm text-sem-warning">
+                  <span className="inline-flex items-start gap-1.5">
+                    <WarningIcon className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{t('configure.alignmentNeedConfirm')}</span>
+                  </span>
                 </p>
               </>
             )}

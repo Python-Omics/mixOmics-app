@@ -13,6 +13,7 @@ import {
 import type { Job, JobError, ProgressStage } from '../lib/types';
 import { useTranslate } from '../i18n';
 import type { MessageKey } from '../i18n/messages';
+import { CloseIcon, WarningIcon } from '../components/icons';
 
 type Props = {
   onBack: () => void;
@@ -192,18 +193,27 @@ export function ResultsPage({ onBack, onRestart }: Props) {
       {error && (
         <p
           role="alert"
-          className="text-sm text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2"
+          className="text-sm text-sem-error bg-sem-error-bg border border-sem-error-border rounded px-3 py-2"
         >
-          {error}
+          {/* Icono + texto: la severidad no depende solo del color. */}
+          <span className="inline-flex items-start gap-2">
+            <CloseIcon className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </span>
         </p>
       )}
 
       {!jobId && (
-        <div className="card p-6 border-amber-200 bg-amber-50">
-          <h3 className="text-sm font-semibold text-amber-900">
-            {t('results.emptyTitle')}
+        <div className="card p-6 border-sem-warning-border bg-sem-warning-bg">
+          <h3 className="text-sm font-semibold text-sem-warning">
+            <span className="inline-flex items-start gap-1.5">
+              <WarningIcon className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{t('results.emptyTitle')}</span>
+            </span>
           </h3>
-          <p className="text-sm text-amber-800 mt-1">{t('results.emptyBody')}</p>
+          <p className="text-sm text-sem-warning mt-1">
+            {t('results.emptyBody')}
+          </p>
         </div>
       )}
 
@@ -234,20 +244,28 @@ export function ResultsPage({ onBack, onRestart }: Props) {
       )}
 
       {jobId && cancelado && (
-        <div className="card p-6 border-amber-200 bg-amber-50">
-          <p className="text-sm text-amber-900">{t('results.cancelled')}</p>
+        <div className="card p-6 border-sem-warning-border bg-sem-warning-bg">
+          <p className="text-sm text-sem-warning">
+            <span className="inline-flex items-start gap-1.5">
+              <WarningIcon className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{t('results.cancelled')}</span>
+            </span>
+          </p>
         </div>
       )}
 
       {jobId && fallido && (
         <div
           role="alert"
-          className="card p-6 border-red-200 bg-red-50"
+          className="card p-6 border-sem-error-border bg-sem-error-bg"
         >
-          <h3 className="text-sm font-semibold text-red-900">
-            {t('results.failedTitle')}
+          <h3 className="text-sm font-semibold text-sem-error">
+            <span className="inline-flex items-start gap-1.5">
+              <CloseIcon className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{t('results.failedTitle')}</span>
+            </span>
           </h3>
-          <p className="text-sm text-red-800 mt-1">
+          <p className="text-sm text-sem-error mt-1">
             {job?.error
               ? traducirErrorJob(job.error, t)
               : t('common.error')}

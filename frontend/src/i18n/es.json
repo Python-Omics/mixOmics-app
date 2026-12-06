@@ -47,6 +47,7 @@
 
   "theme.groupLabel": "Tema de colores · {count, plural, one {# disponible} other {# disponibles}}",
   "theme.active": "Activo",
+  "theme.cvdBadge": "Apto daltonismo",
 
   "tutorial.title": "Tutorial",
   "tutorial.closeLabel": "Cerrar tutorial",
@@ -120,6 +121,7 @@
   "errors.targetColumnMissing": "Falta la columna de clase indicada.",
   "errors.targetBlockNotAligned": "El bloque de la variable de clase no está incluido en la alineación.",
   "errors.invalidColor": "El color no es válido. Usa un hexadecimal (#RGB, #RRGGBB, #RRGGBBAA) o un nombre de color de matplotlib.",
+  "errors.invalidColormap": "El mapa de color no existe en la versión de matplotlib del backend. Elegí uno de la lista.",
   "errors.targetNotSet": "La receta todavía no tiene una variable de clase, así que no hay clases para colorear.",
   "errors.rNotAvailable": "R no está disponible en esta máquina.",
   "errors.mixomicsNotAvailable": "El paquete mixOmics de R no está disponible.",
@@ -234,6 +236,10 @@
   "palette.presetLegend": "Paletas predefinidas",
   "palette.blockLegend": "Color por bloque ómico",
   "palette.classLegend": "Color por clase de la variable objetivo",
+  "palette.linkLegend": "Colores de las correlaciones",
+  "palette.linkPositive": "Positiva",
+  "palette.linkNegative": "Negativa",
+  "palette.cmapLegend": "Escala de temperatura del heatmap",
   "palette.colorLabel": "Color de {name}",
   "palette.hexLabel": "Hexadecimal de {name}",
   "palette.restoreDefault": "Restaurar",

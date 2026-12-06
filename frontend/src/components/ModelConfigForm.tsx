@@ -9,6 +9,7 @@ import type {
   PaletteSpec,
 } from '../lib/types';
 import { useTranslate } from '../i18n';
+import { WarningIcon } from './icons';
 import type { MessageKey } from '../i18n/messages';
 
 type Props = {
@@ -356,15 +357,25 @@ export function ModelConfigForm({
       {!isValid && (
         <p
           role="alert"
-          className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2"
+          className="text-sm text-sem-warning bg-sem-warning-bg border border-sem-warning-border rounded px-3 py-2"
         >
-          {t('model.invalidMissing')}{' '}
-          {cfg.n_components < 1 || cfg.n_components > 10
-            ? `${t('model.invalidComponents')} `
-            : ''}
-          {requiereClase && !supervisedAvailable
-            ? t('model.invalidNoTarget')
-            : ''}
+          {/*
+            Icono + texto: la severidad no puede depender solo del color
+            (WCAG 1.4.1). El icono es decorativo para el lector de
+            pantalla: el texto ya la comunica.
+          */}
+          <span className="inline-flex items-start gap-2">
+            <WarningIcon className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              {t('model.invalidMissing')}{' '}
+              {cfg.n_components < 1 || cfg.n_components > 10
+                ? `${t('model.invalidComponents')} `
+                : ''}
+              {requiereClase && !supervisedAvailable
+                ? t('model.invalidNoTarget')
+                : ''}
+            </span>
+          </span>
         </p>
       )}
     </form>

@@ -88,6 +88,45 @@ def es_color_valido(color: str) -> bool:
     return color in NOMBRES_COLOR_MATPLOTLIB
 
 
+#: Mapas de color (colormaps) de matplotlib que la paleta puede usar para la
+#: escala de temperatura del heatmap (S12.2, S12.4).
+#:
+#: La lista es **estática** a propósito: el proceso de la API no importa
+#: matplotlib (S30), así que los mapas no se pueden consultar en caliente.
+#:
+#: Es una lista **acotada y medida**: quedan fuera los mapas con separación
+#: insuficiente bajo las dicromacias (por ejemplo ``RdYlGn_r``, cuyos
+#: extremos quedan a ΔE00 8.0 y un par interno a 4.1) y los que no existen
+#: en la imagen. Los nombres van **exactos**, con mayúsculas y minúsculas
+#: como los tiene matplotlib: ``seismic`` existe, ``Seismic`` no.
+MAPAS_COLOR_MATPLOTLIB = (
+    "Spectral_r",
+    "coolwarm",
+    "bwr",
+    "seismic",
+    "RdYlBu_r",
+    "PuOr_r",
+    "BrBG",
+    "cividis",
+    "viridis",
+    "plasma",
+    "turbo",
+)
+
+
+def es_colormap_valido(nombre: str) -> bool:
+    """¿El nombre es el de un mapa de color permitido?
+
+    Solo se aceptan los mapas de :data:`MAPAS_COLOR_MATPLOTLIB`: el mapa
+    viaja a la figura del heatmap y un nombre que matplotlib no conoce
+    rompería el dibujo (S12.2, S12.4).
+
+    La validación vive en el **borde de la API**, como la del color: un mapa
+    inválido se rechaza con 422 y nunca llega al worker (S7.1, S7.2).
+    """
+    return isinstance(nombre, str) and nombre in MAPAS_COLOR_MATPLOTLIB
+
+
 # ------------------------------------------------------------------------------
 # Piezas sueltas del resultado
 # ------------------------------------------------------------------------------
@@ -630,12 +669,37 @@ class TargetSpec(BaseModel):
 
 
 class PaletteSpec(BaseModel):
-    """Paleta de las figuras: un color por bloque omico y uno por clase."""
+    """Paleta de las figuras: un color por bloque omico y uno por clase.
+
+    Además, la paleta controla dos canales más (S12, S13):
+
+    * ``cmap``: el **mapa de temperatura** del heatmap (CIM). Es el mismo
+      colormap del "Color Key" del CIM.
+    * ``link_colors``: los colores de las **correlaciones positiva y
+      negativa**, en ese orden. Los usan el círculo de correlaciones y la
+      red de relevancia.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     block_colors: dict[str, str] = Field(default_factory=dict)
     group_colors: dict[str, str] = Field(default_factory=dict)
+    link_colors: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Colores de las correlaciones positiva y negativa, en ese orden "
+            "[positivo, negativo]. Lista vacía: mandan los defaults de la "
+            "biblioteca."
+        ),
+    )
+    cmap: str | None = Field(
+        default=None,
+        description=(
+            "Nombre del mapa de color (colormap de matplotlib) de la escala "
+            "de temperatura del heatmap. None: el CIM usa su colormap de "
+            "siempre."
+        ),
+    )
 
 
 class TargetValues(BaseModel):
@@ -899,7 +963,9 @@ class Provenance(BaseModel):
         description=(
             "Paleta de colores efectivamente usada en las figuras (S7.3): "
             "el origen ('recipe' si la trae la receta, 'defaults' si no), "
-            "el color de cada bloque y el color de cada clase."
+            "el color de cada bloque, el color de cada clase, el mapa de "
+            "temperatura del heatmap y los colores de las correlaciones "
+            "positiva y negativa."
         ),
     )
     created_at: str = Field(

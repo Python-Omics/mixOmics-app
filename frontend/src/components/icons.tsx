@@ -67,6 +67,23 @@ export function CloseIcon(props: IconProps) {
   );
 }
 
+/**
+ * Triángulo con signo de exclamación — para advertencias.
+ *
+ * Es la redundancia NO cromática de los banners: la severidad se
+ * entiende sin depender del color (WCAG 1.4.1). Va `aria-hidden` como
+ * los demás: el texto del banner ya comunica la severidad.
+ */
+export function WarningIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+      <line x1="12" y1="9" x2="12" y2="13" />
+      <line x1="12" y1="17" x2="12.01" y2="17" />
+    </svg>
+  );
+}
+
 /** Tuerca (settings) — para abrir configuración. */
 export function SettingsIcon(props: IconProps) {
   return (

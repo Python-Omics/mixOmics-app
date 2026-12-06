@@ -43,13 +43,16 @@ export function ThemeSelector({ theme, onChange }: Props) {
     >
       {THEMES.map((def) => {
         const selected = def.id === theme;
+        // El nombre del tema es un nombre propio (no se traduce); la marca
+        // de aptitud para daltonismo SÍ va por el catálogo.
+        const marcaCvd = def.cvdSafe ? t('theme.cvdBadge') : null;
         return (
           <button
             key={def.id}
             type="button"
             role="radio"
             aria-checked={selected}
-            aria-label={def.name}
+            aria-label={marcaCvd ? `${def.name} — ${marcaCvd}` : def.name}
             onClick={() => onChange(def.id)}
             className={`w-full flex items-center gap-3 rounded-lg border-2 px-3 py-2.5 transition-colors ${
               selected
@@ -62,6 +65,18 @@ export function ThemeSelector({ theme, onChange }: Props) {
             <span className="flex-1 text-left text-sm font-medium text-pharma-700">
               {def.name}
             </span>
+
+            {/*
+              Marca de TEXTO (no un punto de color): el sello tiene que
+              poder leerse sin depender del canal que está en duda. Es el
+              mismo lenguaje visual que el sello de las paletas de figuras
+              (`palette.cvdSafe`).
+            */}
+            {marcaCvd && (
+              <span className="shrink-0 rounded bg-pharma-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-pharma-700">
+                {marcaCvd}
+              </span>
+            )}
 
             {selected && (
               <span

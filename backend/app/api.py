@@ -37,6 +37,7 @@ from app.ingest import SUPPORTED_EXTENSIONS, parse_block, read_column_values
 from app.jobs import JobManager, JobPaths
 from app.paths import resolve_data_dir, resolve_datasets_dir, resolve_jobs_dir
 from app.schemas import (
+    MAPAS_COLOR_MATPLOTLIB,
     Alignment,
     AlignmentRequest,
     BlockRef,
@@ -57,6 +58,7 @@ from app.schemas import (
     TargetSpec,
     TargetValues,
     es_color_valido,
+    es_colormap_valido,
 )
 
 
@@ -430,6 +432,12 @@ def fijar_paleta(
     de matplotlib. Un color inválido se rechaza con 422 y la receta no se
     toca: nunca llega al worker, que corre en un subproceso y moriría con
     un error opaco (S7.2).
+
+    La paleta puede traer además los dos canales de S12/S13: los **colores de
+    correlación** (``link_colors``: exactamente dos, el positivo y el
+    negativo) y el **mapa de temperatura** del heatmap (``cmap``: el nombre
+    de un mapa de la lista permitida). Cada uno se rechaza con su propio
+    error si no cumple.
     """
     store: DatasetStore = request.app.state.DATASET_STORE
     receta = store.get(dataset_id)
@@ -605,6 +613,10 @@ def _validar_paleta(palette: PaletteSpec) -> None:
     nombre de color de matplotlib (S1.3). Un color inválido se rechaza
     **aquí**, en el borde de la API (S7.1): si llegara al worker, el job
     moriría en el subproceso con un error opaco (S7.2).
+
+    Además del color, la paleta puede traer los dos canales de S12/S13: los
+    colores de correlación (``link_colors``) y el mapa de temperatura del
+    heatmap (``cmap``). Cada uno con su regla.
     """
     for eje, colores in (
         ("block_colors", palette.block_colors),
@@ -629,6 +641,80 @@ def _validar_paleta(palette: PaletteSpec) -> None:
                     ],
                 },
             )
+
+    _validar_colores_de_correlacion(palette.link_colors)
+    _validar_colormap(palette.cmap)
+
+
+def _validar_colores_de_correlacion(colores: list[str]) -> None:
+    """Los colores de correlación son exactamente dos: positivo y negativo.
+
+    Se acepta la lista **vacía** (mandan los defaults de la biblioteca) o
+    una de **exactamente dos** colores válidos (S13.2). Cualquier otro
+    largo, o un color que no sea un hexadecimal ni un nombre de matplotlib,
+    se rechaza con 422: es el mismo criterio que el de los otros ejes de la
+    paleta, así que el error es ``E_INVALID_COLOR``.
+    """
+    if not colores:
+        return
+
+    if len(colores) != 2:
+        raise PythomicsError(
+            ErrorCode.E_INVALID_COLOR,
+            detail={
+                "axis": "link_colors",
+                "expected_length": 2,
+                "received_length": len(colores),
+                "allowed_formats": [
+                    "#RGB",
+                    "#RRGGBB",
+                    "#RRGGBBAA",
+                    "matplotlib_color_name",
+                ],
+            },
+        )
+
+    invalidos = {
+        str(indice): color
+        for indice, color in enumerate(colores)
+        if not es_color_valido(color)
+    }
+    if invalidos:
+        raise PythomicsError(
+            ErrorCode.E_INVALID_COLOR,
+            detail={
+                "axis": "link_colors",
+                "invalid_colors": invalidos,
+                "allowed_formats": [
+                    "#RGB",
+                    "#RRGGBB",
+                    "#RRGGBBAA",
+                    "matplotlib_color_name",
+                ],
+            },
+        )
+
+
+def _validar_colormap(cmap: str | None) -> None:
+    """El mapa de temperatura tiene que estar en la lista permitida.
+
+    El mapa viaja al heatmap y lo usa seaborn: un nombre que matplotlib no
+    conoce rompería el dibujo del job (S12.2). La lista es estática y
+    acotada (S12.4); un nombre fuera de ella se rechaza con 422 y con su
+    propio código (``E_INVALID_COLORMAP``): no es lo mismo que un color
+    inválido, y el renderer traduce por código.
+    """
+    if cmap is None:
+        return
+
+    if not es_colormap_valido(cmap):
+        raise PythomicsError(
+            ErrorCode.E_INVALID_COLORMAP,
+            detail={
+                "cmap": cmap,
+                "allowed": list(MAPAS_COLOR_MATPLOTLIB),
+            },
+        )
 
 
 def _bloques_seleccionados(receta: Dataset, nombres: list[str]) -> list[BlockRef]:

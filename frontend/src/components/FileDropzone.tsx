@@ -8,7 +8,7 @@ import {
 import { useIntl } from 'react-intl';
 import { useTranslate } from '../i18n';
 import type { MessageKey } from '../i18n/messages';
-import { FileIcon } from './icons';
+import { CloseIcon, FileIcon } from './icons';
 
 export type SelectedFile = {
   filename: string;
@@ -151,9 +151,17 @@ export function FileDropzone({ onFileAdded }: Props) {
       {error && (
         <p
           role="alert"
-          className="mt-3 text-sm text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2"
+          className="mt-3 text-sm text-sem-error bg-sem-error-bg border border-sem-error-border rounded px-3 py-2"
         >
-          {error}
+          {/*
+            Icono + texto: la severidad no puede depender solo del color
+            (WCAG 1.4.1). El icono es decorativo para el lector de
+            pantalla: el texto ya la comunica.
+          */}
+          <span className="inline-flex items-start gap-2">
+            <CloseIcon className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </span>
         </p>
       )}
     </div>

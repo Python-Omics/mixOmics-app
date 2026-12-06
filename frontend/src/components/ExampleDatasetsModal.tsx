@@ -252,9 +252,13 @@ export function ExampleDatasetsModal({ open, onClose, onOpenTutorial }: Props) {
         {state.kind === 'error' && (
           <div
             role="alert"
-            className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2 mb-3"
+            className="text-xs text-sem-error bg-sem-error-bg border border-sem-error-border rounded px-3 py-2 mb-3"
           >
-            <p>{state.message}</p>
+            {/* Icono + texto: la severidad no depende solo del color. */}
+            <span className="inline-flex items-start gap-2">
+              <CloseIcon className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{state.message}</span>
+            </span>
             {state.loaded.length > 0 && (
               <ul className="list-disc pl-4 mt-1">
                 {state.loaded.map((file) => (

@@ -16,6 +16,13 @@
  *   - Minted Hygiene
  *   - Soft Bandage
  *   - Immunity Citrus
+ *   - Clinical Teal   (apto para daltonismo)
+ *   - Ward Emerald    (apto para daltonismo)
+ *
+ * Los dos últimos cambian también la SEMÁNTICA (error/advertencia): con la
+ * advertencia en el eje azul, error y advertencia se separan bajo las tres
+ * dicromacias. Ver el bloque de `:root` más abajo y el anexo CVD de
+ * `odd/tasks/plot-color-palette.md`.
  *
  * Telehealth Night (tema oscuro) queda fuera por ahora: requiere separar los
  * roles de `pharma-700` (fondo de sidebar vs texto principal), que en dark
@@ -119,6 +126,87 @@
   --p-700: #2b3a1f;
   --p-800: #25311a;
   --p-900: #1d2715;
+}
+
+/* ─── Semántica compartida (error / advertencia) ─────────────────────────────
+ *
+ * Son los colores con los que la app comunica una severidad. NO dependen
+ * del tema: los 5 temas que existían hasta ahora los usaban hardcodeados
+ * (Tailwind `red-700` / `amber-800`), así que se moven a variables para que
+ * el rol se pueda redefinir por tema.
+ *
+ * Por defecto (los 5 temas "de siempre"):
+ *   error      #b91c1c sobre #fef2f2, borde #fecaca
+ *   advertencia #92400e sobre #fffbeb, borde #fde68a
+ *
+ * OJO: error y advertencia son el MISMO color para un deuteranope
+ * (ΔE00 4.1) y para un protanope (4.4). Por eso los banners llevan icono
+ * además del texto (WCAG 1.4.1): la severidad no puede depender del color.
+ *
+ * Las clases `sem-*` de Tailwind resuelven a estas variables (ver
+ * `tailwind.config.js`).
+ */
+:root {
+  --sem-error: #b91c1c;
+  --sem-error-bg: #fef2f2;
+  --sem-error-border: #fecaca;
+  --sem-warning: #92400e;
+  --sem-warning-bg: #fffbeb;
+  --sem-warning-border: #fde68a;
+}
+
+/* ─── Clinical Teal (apto para daltonismo) ──────────────────────────────────
+ * Acento teal-600 (#0d9488).
+ *
+ * Con la advertencia en el eje azul (abajo), el acento de marca NO puede
+ * ser violeta, índigo, azul, fucsia ni rosa: colisiona con la advertencia
+ * (ΔE00 0.7 a 6.0). El teal y el esmeralda son los dos acentos que quedan
+ * libres y pasan AA (7.8:1 y 7.7:1 del texto blanco sobre --p-500).
+ */
+[data-theme='clinical-teal'] {
+  --p-50: #f0fdfa;
+  --p-100: #ccfbf1;
+  --p-200: #5eead4;
+  --p-300: #36bfae;
+  --p-400: #0d9488;
+  --p-500: #096b62;
+  --p-600: #064d48;
+  --p-700: #042f2e;
+  --p-800: #032727;
+  --p-900: #032221;
+
+  /* El error sigue rojo (convención aprendida); la advertencia pasa al
+     eje azul: los dos roles se separan 60.9 ΔE00 (deutan) / 44.1 (normal)
+     y ambos cumplen AA sobre su fondo. */
+  --sem-error: #b91c1c;
+  --sem-error-bg: #fef2f2;
+  --sem-error-border: #fecaca;
+  --sem-warning: #1d4ed8;
+  --sem-warning-bg: #eff6ff;
+  --sem-warning-border: #bfdbfe;
+}
+
+/* ─── Ward Emerald (apto para daltonismo) ───────────────────────────────────
+ * Acento emerald-600 (#059669): misma semántica que Clinical Teal.
+ */
+[data-theme='ward-emerald'] {
+  --p-50: #f0fdf4;
+  --p-100: #dcfce7;
+  --p-200: #86efac;
+  --p-300: #46c28a;
+  --p-400: #059669;
+  --p-500: #046c4c;
+  --p-600: #044d31;
+  --p-700: #052e16;
+  --p-800: #042712;
+  --p-900: #042110;
+
+  --sem-error: #b91c1c;
+  --sem-error-bg: #fef2f2;
+  --sem-error-border: #fecaca;
+  --sem-warning: #1d4ed8;
+  --sem-warning-bg: #eff6ff;
+  --sem-warning-border: #bfdbfe;
 }
 
 @layer base {

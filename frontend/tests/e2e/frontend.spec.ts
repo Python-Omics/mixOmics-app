@@ -42,8 +42,8 @@ function msg(
   return intl.formatMessage({ id: key }, values);
 }
 
-/** Label accesible del grupo de temas: "Tema de colores · 5 disponibles". */
-const THEME_GROUP_LABEL = msg('theme.groupLabel', { count: 5 });
+/** Label accesible del grupo de temas: "Tema de colores · 7 disponibles". */
+const THEME_GROUP_LABEL = msg('theme.groupLabel', { count: 7 });
 
 type MockWindow = {
   pyxAPI: PyxAPI;
@@ -311,19 +311,21 @@ test.describe('Pythomics frontend — POC', () => {
     ).toHaveAttribute('aria-current', 'page');
   });
 
-  test('el selector de temas muestra los 5 temas disponibles', async ({
+  test('el selector de temas muestra los 7 temas disponibles', async ({
     page,
   }) => {
     await gotoPipeline(page);
     await page.getByRole('button', { name: es['nav.openSettings'] }).click();
     const group = page.getByRole('radiogroup', { name: THEME_GROUP_LABEL });
     await expect(group).toBeVisible();
-    await expect(group.getByRole('radio')).toHaveCount(5);
+    await expect(group.getByRole('radio')).toHaveCount(7);
     await expect(group).toContainText('Pharmacy Fresh');
     await expect(group).toContainText('Sterile Aqua');
     await expect(group).toContainText('Minted Hygiene');
     await expect(group).toContainText('Soft Bandage');
     await expect(group).toContainText('Immunity Citrus');
+    await expect(group).toContainText('Clinical Teal');
+    await expect(group).toContainText('Ward Emerald');
   });
 
   test('cambiar el tema actualiza data-theme y persiste en localStorage', async ({
@@ -377,11 +379,11 @@ test.describe('Pythomics frontend — POC', () => {
     const dialog = page.getByRole('dialog', { name: es['settings.title'] });
     // Por ahora el tema oscuro no se anuncia: no aparece ni como "Próximamente".
     await expect(dialog).not.toContainText('Telehealth Night');
-    // Y los únicos radios son los 5 temas disponibles.
+    // Y los únicos radios son los 7 temas disponibles.
     const themeGroup = dialog.getByRole('radiogroup', {
       name: THEME_GROUP_LABEL,
     });
-    await expect(themeGroup.getByRole('radio')).toHaveCount(5);
+    await expect(themeGroup.getByRole('radio')).toHaveCount(7);
   });
 
   test('cierra el modal con el botón Cerrar', async ({ page }) => {
@@ -3118,6 +3120,16 @@ test.describe('Paleta de las figuras', () => {
     return page.getByRole('group', { name: es['palette.classLegend'] });
   }
 
+  /** El grupo de los colores de correlación (S13). */
+  function grupoCorrelaciones(page: Page) {
+    return page.getByRole('group', { name: es['palette.linkLegend'] });
+  }
+
+  /** El grupo del mapa de temperatura del heatmap (S12). */
+  function grupoHeatmap(page: Page) {
+    return page.getByRole('group', { name: es['palette.cmapLegend'] });
+  }
+
   /** El campo hexadecimal de un bloque o de una clase. */
   function campoHex(page: Page, nombre: string) {
     return page.getByLabel(msg('palette.hexLabel', { name: nombre }));
@@ -3165,6 +3177,10 @@ test.describe('Paleta de las figuras', () => {
       .toEqual({
         block_colors: { 'demo.csv': '#123456' },
         group_colors: {},
+        // Los colores de correlación y el mapa de temperatura viajan con
+        // la paleta (S12, S13): con los defaults de siempre.
+        link_colors: ['#CE671C', '#343434'],
+        cmap: 'Spectral_r',
       });
   });
 
@@ -3191,6 +3207,58 @@ test.describe('Paleta de las figuras', () => {
     await expect(
       page.getByRole('radio', { name: 'Set1' }),
     ).toHaveAttribute('aria-checked', 'true');
+  });
+
+  test('las paletas de los plots se muestran solo con color y nombre', async ({
+    page,
+  }) => {
+    // Decisión del equipo: en los plots NO se indica cuáles son aptas para
+    // daltonismo; ese indicador vive solo en la selección de tema de la app
+    // (bloque 'Temas aptos para daltonismo'). Este test fija esa ausencia: si
+    // alguien vuelve a agregar un sello, el nombre accesible deja de ser exacto.
+    await gotoConfigure(page);
+
+    for (const nombre of [
+      'Tol muted',
+      'Okabe-Ito',
+      'Tol bright',
+      'Tol vibrant',
+      'Tol high-contrast',
+      'Tab10',
+      'Viridis-10',
+    ]) {
+      await expect(
+        page.getByRole('radio', { name: nombre, exact: true }),
+      ).toBeVisible();
+    }
+
+    // Cada paleta muestra su abanico de colores: color + nombre, nada más.
+    // El color se comprueba computado: el navegador serializa el style inline
+    // como rgb(...), así que buscar el hex en el atributo nunca matchea.
+    await expect(
+      page
+        .getByRole('radio', { name: 'Tol muted', exact: true })
+        .locator('span[style]')
+        .first(),
+    ).toHaveCSS('background-color', 'rgb(51, 34, 136)'); // #332288
+  });
+
+  test('las paletas publicadas rellenan el color medido, no un aproximado', async ({
+    page,
+  }) => {
+    await gotoConfigure(page);
+
+    await page.getByRole('radio', { name: 'Tol muted' }).click();
+    await expect(campoHex(page, 'demo.csv')).toHaveValue('#332288');
+    await expect(
+      page.getByRole('radio', { name: 'Tol muted' }),
+    ).toHaveAttribute('aria-checked', 'true');
+
+    await page.getByRole('radio', { name: 'Tol high-contrast' }).click();
+    await expect(campoHex(page, 'demo.csv')).toHaveValue('#004488');
+
+    await page.getByRole('radio', { name: 'Okabe-Ito' }).click();
+    await expect(campoHex(page, 'demo.csv')).toHaveValue('#E69F00');
   });
 
   test('el botón de restaurar devuelve el color por defecto', async ({
@@ -3296,7 +3364,185 @@ test.describe('Paleta de las figuras', () => {
       source: 'recipe',
       block_colors: { 'demo.csv': '#123456' },
       group_colors: {},
+      // La trazabilidad lleva los valores EFECTIVOS (S7.3, S12, S13).
+      cmap: 'Spectral_r',
+      link_colors: ['#CE671C', '#343434'],
     });
+  });
+
+  test('el mapa de temperatura se elige por nombre y se guarda en la receta', async ({
+    page,
+  }) => {
+    await gotoConfigure(page);
+
+    // El default es el que usa el CIM hoy (S12.3).
+    await expect(
+      page.getByRole('radio', { name: 'Spectral_r', exact: true }),
+    ).toHaveAttribute('aria-checked', 'true');
+
+    await page.getByRole('radio', { name: 'coolwarm', exact: true }).click();
+
+    // Cada opción muestra el gradiente REAL del mapa (S12.2): el primer
+    // stop de `coolwarm` es #3b4cc0, que el navegador serializa en rgb().
+    const gradiente = page
+      .getByRole('radio', { name: 'coolwarm', exact: true })
+      .locator('span[aria-hidden="true"]');
+    await expect(gradiente).toHaveCSS('background-image', /rgb\(59, 76, 192\)/);
+
+    await page.getByRole('button', { name: es['palette.save'] }).click();
+
+    await expect
+      .poll(async () => {
+        const llamadas = await readApiCalls(page);
+        const cuerpo = llamadas.find((c) => /\/palette\/$/.test(c.path))
+          ?.body as { cmap?: string } | undefined;
+        return cuerpo?.cmap;
+      })
+      .toBe('coolwarm');
+  });
+
+  test('los colores de correlación se guardan en la receta', async ({
+    page,
+  }) => {
+    await gotoConfigure(page);
+
+    // Los defaults son los de la librería (S13.3): no cambian.
+    await expect(campoHex(page, es['palette.linkPositive'])).toHaveValue(
+      '#CE671C',
+    );
+    await expect(campoHex(page, es['palette.linkNegative'])).toHaveValue(
+      '#343434',
+    );
+
+    await campoHex(page, es['palette.linkPositive']).fill('#123456');
+    // El selector nativo del sistema sigue al hexadecimal (S4.1).
+    await expect(selectorColor(page, es['palette.linkPositive'])).toHaveValue(
+      '#123456',
+    );
+
+    await page.getByRole('button', { name: es['palette.save'] }).click();
+
+    await expect
+      .poll(async () => {
+        const llamadas = await readApiCalls(page);
+        const cuerpo = llamadas.find((c) => /\/palette\/$/.test(c.path))
+          ?.body as { link_colors?: string[] } | undefined;
+        return cuerpo?.link_colors;
+      })
+      .toEqual(['#123456', '#343434']);
+  });
+
+  test('el botón de restaurar devuelve los colores de correlación por defecto', async ({
+    page,
+  }) => {
+    await gotoConfigure(page);
+
+    await campoHex(page, es['palette.linkPositive']).fill('#123456');
+    await campoHex(page, es['palette.linkNegative']).fill('#654321');
+
+    await page
+      .getByRole('button', {
+        name: msg('palette.restoreDefaultLabel', {
+          name: es['palette.linkPositive'],
+        }),
+      })
+      .click();
+    await page
+      .getByRole('button', {
+        name: msg('palette.restoreDefaultLabel', {
+          name: es['palette.linkNegative'],
+        }),
+      })
+      .click();
+
+    await expect(campoHex(page, es['palette.linkPositive'])).toHaveValue(
+      '#CE671C',
+    );
+    await expect(campoHex(page, es['palette.linkNegative'])).toHaveValue(
+      '#343434',
+    );
+  });
+
+  test('una paleta predefinida no toca el mapa ni los colores de correlación', async ({
+    page,
+  }) => {
+    await gotoConfigure(page);
+
+    // El mapa de temperatura y el par de correlaciones son canales
+    // ortogonales: un preset es una paleta categórica (decisión del equipo).
+    await page.getByRole('radio', { name: 'coolwarm', exact: true }).click();
+    await campoHex(page, es['palette.linkPositive']).fill('#123456');
+
+    await page.getByRole('radio', { name: 'Set1' }).click();
+
+    // El preset solo rellena los bloques y las clases.
+    await expect(campoHex(page, 'demo.csv')).toHaveValue('#e41a1c');
+    await expect(
+      page.getByRole('radio', { name: 'coolwarm', exact: true }),
+    ).toHaveAttribute('aria-checked', 'true');
+    await expect(campoHex(page, es['palette.linkPositive'])).toHaveValue(
+      '#123456',
+    );
+  });
+
+  test('un hexadecimal inválido en las correlaciones bloquea el envío', async ({
+    page,
+  }) => {
+    await gotoConfigure(page);
+
+    await campoHex(page, es['palette.linkNegative']).fill('no-es-un-color');
+
+    // El color inválido se marca en el formulario (S4.2).
+    await expect(campoHex(page, es['palette.linkNegative'])).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    await expect(page.getByText(es['palette.invalidSummary'])).toBeVisible();
+
+    // Y el envío queda bloqueado: ni la paleta ni el análisis.
+    await expect(page.getByRole('button', { name: es['palette.save'] })).toBeDisabled();
+    await page
+      .getByRole('button', { name: es['configure.alignmentConfirm'] })
+      .click();
+    await expect(page.getByRole('button', { name: es['configure.run'] })).toBeDisabled();
+  });
+
+  test('los dos grupos nuevos muestran su nombre, no solo su color', async ({
+    page,
+  }) => {
+    await gotoConfigure(page);
+
+    await expect(grupoCorrelaciones(page)).toBeVisible();
+    await expect(grupoHeatmap(page)).toBeVisible();
+
+    // El nombre del rol va en texto: la información no depende del color
+    // (S4.3 para los bloques, igual para las correlaciones).
+    await expect(
+      grupoCorrelaciones(page).getByText(es['palette.linkPositive']),
+    ).toBeVisible();
+    await expect(
+      grupoCorrelaciones(page).getByText(es['palette.linkNegative']),
+    ).toBeVisible();
+
+    // El nombre accesible de cada mapa es el nombre del mapa (nomenclatura
+    // publicada: no se traduce) y el gradiente es decorativo.
+    for (const nombre of [
+      'Spectral_r',
+      'coolwarm',
+      'bwr',
+      'seismic',
+      'RdYlBu_r',
+      'PuOr_r',
+      'BrBG',
+      'cividis',
+      'viridis',
+      'plasma',
+      'turbo',
+    ]) {
+      await expect(
+        page.getByRole('radio', { name: nombre, exact: true }),
+      ).toBeVisible();
+    }
   });
 
   test('la paleta que se guarda tiene la forma que declara el contrato', async ({
@@ -3327,9 +3573,275 @@ test.describe('Paleta de las figuras', () => {
     } else {
       expect(Object.keys(cuerpo ?? {}).sort()).toEqual([
         'block_colors',
+        'cmap',
         'group_colors',
+        'link_colors',
       ]);
     }
+  });
+});
+
+/**
+ * Temas aptos para daltonismo (S11).
+ *
+ * Los acentos de los 5 temas que ya existían PASAN la medición de ΔE00
+ * contra la semántica: lo que estaba roto era la SEMÁNTICA compartida
+ * (error rojo contra advertencia ámbar: el mismo color para un
+ * deuteranope) y la falta de redundancia no cromática en los banners.
+ *
+ * Estos tests fijan tres cosas:
+ *   - que los temas de hoy NO cambian de color (regresión),
+ *   - que un tema apto para daltonismo mueve la advertencia al eje azul,
+ *   - que los banners llevan icono además del texto.
+ */
+test.describe('Temas aptos para daltonismo', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/');
+  });
+
+  /** Sube un bloque y llega a la pantalla de configuración. */
+  async function gotoConfigure(page: Page) {
+    await gotoPipeline(page);
+    await uploadCsv(page, 'demo.csv');
+    await page.getByRole('button', { name: es['load.next'] }).click();
+    await expect(page.getByText(es['topbar.step.configure'])).toBeVisible();
+    // La receta se crea sola: sin ella el control de paleta no muestra
+    // los campos por bloque.
+    await expect
+      .poll(
+        async () =>
+          (await readApiCalls(page)).filter((c) => c.path === '/v1/datasets/')
+            .length,
+      )
+      .toBe(1);
+  }
+
+  /** El banner de ERROR del control de paleta (hexadecimal inválido). */
+  function bannerErrorHex(page: Page) {
+    return page
+      .getByRole('alert')
+      .filter({ hasText: msg('palette.invalidHex', { name: 'demo.csv' }) });
+  }
+
+  /** El banner de ADVERTENCIA del formulario de modelo (faltan datos). */
+  function bannerAviso(page: Page) {
+    return page
+      .getByRole('alert')
+      .filter({ hasText: es['model.invalidMissing'] });
+  }
+
+  test('los banners conservan los colores de hoy con el tema por defecto', async ({
+    page,
+  }) => {
+    // ── Banner de ERROR: el del dropzone (subir un archivo no .csv) ────
+    await gotoPipeline(page);
+    await page.locator('#file-input').setInputFiles({
+      name: 'demo.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('esto no es un csv'),
+    });
+    const bannerError = page
+      .getByRole('alert')
+      .filter({
+        hasText: msg('file.unsupportedFormat', { filename: 'demo.txt' }),
+      });
+    await expect(bannerError).toBeVisible();
+    expect(
+      await bannerError.evaluate((el) => getComputedStyle(el).color),
+    ).toBe('rgb(185, 28, 28)'); // #b91c1c — el rojo de text-red-700
+    expect(
+      await bannerError.evaluate((el) => getComputedStyle(el).backgroundColor),
+    ).toBe('rgb(254, 242, 242)'); // #fef2f2 — el fondo de bg-red-50
+    expect(
+      await bannerError.evaluate((el) => getComputedStyle(el).borderTopColor),
+    ).toBe('rgb(254, 202, 202)'); // #fecaca — el borde de border-red-200
+
+    // ── Banner de ADVERTENCIA: el del formulario de modelo ────────────
+    await uploadCsv(page, 'demo.csv');
+    await page.getByRole('button', { name: es['load.next'] }).click();
+    await expect(page.getByText(es['topbar.step.configure'])).toBeVisible();
+    // Un hexadecimal inválido deja la paleta y el formulario sin datos
+    // válidos: la paleta avisa en rojo y el formulario avisa en ámbar.
+    await page
+      .getByLabel(msg('palette.hexLabel', { name: 'demo.csv' }))
+      .fill('zz');
+    const aviso = bannerAviso(page);
+    await expect(aviso).toBeVisible();
+    expect(await aviso.evaluate((el) => getComputedStyle(el).color)).toBe(
+      'rgb(146, 64, 14)', // #92400e — el ámbar de text-amber-800
+    );
+    expect(
+      await aviso.evaluate((el) => getComputedStyle(el).backgroundColor),
+    ).toBe('rgb(255, 251, 235)'); // #fffbeb — el fondo de bg-amber-50
+    expect(
+      await aviso.evaluate((el) => getComputedStyle(el).borderTopColor),
+    ).toBe('rgb(253, 230, 138)'); // #fde68a — el borde de border-amber-200
+  });
+
+  test('un tema apto para daltonismo cambia el data-theme y lleva la advertencia al eje azul', async ({
+    page,
+  }) => {
+    await gotoConfigure(page);
+    await page
+      .getByLabel(msg('palette.hexLabel', { name: 'demo.csv' }))
+      .fill('zz');
+    const aviso = bannerAviso(page);
+    const error = bannerErrorHex(page);
+    await expect(aviso).toBeVisible();
+    await expect(error).toBeVisible();
+
+    // Con el tema por defecto, la advertencia es la de siempre.
+    expect(await aviso.evaluate((el) => getComputedStyle(el).color)).toBe(
+      'rgb(146, 64, 14)',
+    );
+
+    // Se elige Clinical Teal.
+    await page.getByRole('button', { name: es['nav.openSettings'] }).click();
+    const group = page.getByRole('radiogroup', { name: THEME_GROUP_LABEL });
+    await group.getByRole('radio').filter({ hasText: 'Clinical Teal' }).click();
+    await expect(page.locator('html')).toHaveAttribute(
+      'data-theme',
+      'clinical-teal',
+    );
+    await page.keyboard.press('Escape');
+
+    // La advertencia pasa al eje azul; el error sigue siendo rojo.
+    expect(await aviso.evaluate((el) => getComputedStyle(el).color)).toBe(
+      'rgb(29, 78, 216)', // #1d4ed8 — el azul de la advertencia en temas CVD
+    );
+    expect(await error.evaluate((el) => getComputedStyle(el).color)).toBe(
+      'rgb(185, 28, 28)',
+    );
+
+    // La rampa del tema es la medida: acento teal-600.
+    expect(
+      await page.evaluate(() =>
+        getComputedStyle(document.documentElement)
+          .getPropertyValue('--p-400')
+          .trim(),
+      ),
+    ).toBe('#0d9488');
+  });
+
+  test('los dos temas aptos para daltonismo mueven la advertencia al eje azul', async ({
+    page,
+  }) => {
+    await gotoConfigure(page);
+    await page
+      .getByLabel(msg('palette.hexLabel', { name: 'demo.csv' }))
+      .fill('zz');
+    const aviso = bannerAviso(page);
+    await expect(aviso).toBeVisible();
+
+    for (const tema of ['clinical-teal', 'ward-emerald']) {
+      await page.evaluate(
+        (id) => document.documentElement.setAttribute('data-theme', id),
+        tema,
+      );
+      expect(await aviso.evaluate((el) => getComputedStyle(el).color)).toBe(
+        'rgb(29, 78, 216)',
+      );
+      // El error sigue rojo: es la convención aprendida.
+      expect(
+        await bannerErrorHex(page).evaluate((el) => getComputedStyle(el).color),
+      ).toBe('rgb(185, 28, 28)');
+    }
+
+    // Los acentos medidos: teal-600 y emerald-600.
+    expect(
+      await page.evaluate(() =>
+        getComputedStyle(document.documentElement)
+          .getPropertyValue('--p-400')
+          .trim(),
+      ),
+    ).toBe('#059669');
+  });
+
+  test('los 5 temas que ya existían conservan los colores de error y advertencia', async ({
+    page,
+  }) => {
+    await gotoConfigure(page);
+    await page
+      .getByLabel(msg('palette.hexLabel', { name: 'demo.csv' }))
+      .fill('zz');
+    const aviso = bannerAviso(page);
+    const error = bannerErrorHex(page);
+    await expect(aviso).toBeVisible();
+    await expect(error).toBeVisible();
+
+    // Ninguno de los temas "de siempre" redefine la semántica: los colores
+    // computados son los de antes del refactor.
+    for (const tema of [
+      'pharmacy-fresh',
+      'sterile-aqua',
+      'minted-hygiene',
+      'soft-bandage',
+      'immunity-citrus',
+    ]) {
+      await page.evaluate(
+        (id) => document.documentElement.setAttribute('data-theme', id),
+        tema,
+      );
+      expect(
+        await aviso.evaluate((el) => getComputedStyle(el).color),
+      ).toBe('rgb(146, 64, 14)'); // #92400e
+      expect(
+        await error.evaluate((el) => getComputedStyle(el).color),
+      ).toBe('rgb(185, 28, 28)'); // #b91c1c
+      expect(
+        await aviso.evaluate((el) => getComputedStyle(el).backgroundColor),
+      ).toBe('rgb(255, 251, 235)'); // #fffbeb
+      expect(
+        await aviso.evaluate((el) => getComputedStyle(el).borderTopColor),
+      ).toBe('rgb(253, 230, 138)'); // #fde68a
+    }
+  });
+
+  test('los banners de error y de advertencia muestran un icono además del texto', async ({
+    page,
+  }) => {
+    await gotoConfigure(page);
+    await page
+      .getByLabel(msg('palette.hexLabel', { name: 'demo.csv' }))
+      .fill('zz');
+    const error = bannerErrorHex(page);
+    const aviso = bannerAviso(page);
+    await expect(error).toBeVisible();
+    await expect(aviso).toBeVisible();
+
+    // El icono es decorativo (aria-hidden): el texto ya comunica la
+    // severidad, así que no se duplica para el lector de pantalla.
+    await expect(error.locator('svg[aria-hidden="true"]')).toHaveCount(1);
+    await expect(aviso.locator('svg[aria-hidden="true"]')).toHaveCount(1);
+    await expect(error).toContainText(
+      msg('palette.invalidHex', { name: 'demo.csv' }),
+    );
+    await expect(aviso).toContainText(es['model.invalidMissing']);
+  });
+
+  test('el selector marca con texto los temas aptos para daltonismo', async ({
+    page,
+  }) => {
+    await gotoPipeline(page);
+    await page.getByRole('button', { name: es['nav.openSettings'] }).click();
+    const group = page.getByRole('radiogroup', { name: THEME_GROUP_LABEL });
+
+    // La marca es TEXTO (no un punto de color): se lee sin depender del
+    // canal que está en duda.
+    await expect(
+      group.getByRole('radio').filter({ hasText: 'Clinical Teal' }),
+    ).toContainText(es['theme.cvdBadge']);
+    await expect(
+      group.getByRole('radio').filter({ hasText: 'Ward Emerald' }),
+    ).toContainText(es['theme.cvdBadge']);
+
+    // Los temas de siempre no llevan la marca.
+    await expect(
+      group.getByRole('radio').filter({ hasText: 'Pharmacy Fresh' }),
+    ).not.toContainText(es['theme.cvdBadge']);
+    await expect(
+      group.getByRole('radio').filter({ hasText: 'Immunity Citrus' }),
+    ).not.toContainText(es['theme.cvdBadge']);
   });
 });
 
@@ -3815,6 +4327,8 @@ test.describe('Costura con el backend real (contrato compartido)', () => {
     const canonico = cuerpoCanonico(contrato, 'setDatasetPalette');
     const bloques = canonico.block_colors as Record<string, string>;
     const clases = canonico.group_colors as Record<string, string>;
+    const correlaciones = canonico.link_colors as string[];
+    const mapa = canonico.cmap as string;
 
     for (const [bloque, color] of Object.entries(bloques)) {
       await page
@@ -3828,6 +4342,17 @@ test.describe('Costura con el backend real (contrato compartido)', () => {
         .getByLabel(msg('palette.hexLabel', { name: clase }))
         .fill(color);
     }
+
+    // Los colores de las correlaciones positiva y negativa (S13).
+    const roles = [es['palette.linkPositive'], es['palette.linkNegative']];
+    for (const [indice, color] of correlaciones.entries()) {
+      await page
+        .getByLabel(msg('palette.hexLabel', { name: roles[indice] }))
+        .fill(color);
+    }
+
+    // Y el mapa de temperatura del heatmap (S12).
+    await page.getByRole('radio', { name: mapa, exact: true }).click();
 
     await page.getByRole('button', { name: es['palette.save'] }).click();
   }

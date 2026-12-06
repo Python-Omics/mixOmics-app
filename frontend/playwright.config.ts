@@ -133,6 +133,13 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
     '#17becf',
   ];
 
+  /**
+   * Defaults de la librería: el mapa de temperatura del CIM y los dos
+   * colores de correlación (S12.3, S13.3).
+   */
+  const DEFAULT_CMAP = 'Spectral_r';
+  const DEFAULT_LINK_COLORS = ['#CE671C', '#343434'];
+
   /** Ruta de la receta: `POST /v1/datasets/`. */
   const DATASETS_PATH = '/v1/datasets/';
   /** Ruta de la alineación: `POST /v1/datasets/{id}/align/`. */
@@ -281,15 +288,29 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
         DEFAULT_COLORS[index % DEFAULT_COLORS.length];
     });
 
+    // Una paleta vacía es como no tener paleta (el backend hace lo mismo:
+    // `_paleta_del_proyecto`).
     const hayPaleta =
       palette !== null &&
       (Object.keys(palette.block_colors).length > 0 ||
-        Object.keys(palette.group_colors).length > 0);
+        Object.keys(palette.group_colors).length > 0 ||
+        palette.link_colors.length > 0 ||
+        palette.cmap !== null);
+
+    // Los valores EFECTIVOS: los que se usaron de verdad, no los pedidos
+    // (S7.3, S12, S13).
+    const cmap = hayPaleta && palette?.cmap ? palette.cmap : DEFAULT_CMAP;
+    const linkColors =
+      hayPaleta && palette?.link_colors.length === 2
+        ? [...palette.link_colors]
+        : [...DEFAULT_LINK_COLORS];
 
     return {
       source: hayPaleta ? 'recipe' : 'defaults',
       block_colors: blockColors,
       group_colors: groupColors,
+      cmap,
+      link_colors: linkColors,
     };
   }
 
@@ -486,10 +507,16 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
       const cuerpo = (body ?? {}) as {
         block_colors?: Record<string, string>;
         group_colors?: Record<string, string>;
+        link_colors?: string[];
+        cmap?: string | null;
       };
       palette = {
         block_colors: cuerpo.block_colors ?? {},
         group_colors: cuerpo.group_colors ?? {},
+        // Los dos colores de correlación (positivo y negativo) y el mapa
+        // de temperatura del heatmap (S12, S13).
+        link_colors: cuerpo.link_colors ?? [],
+        cmap: cuerpo.cmap ?? null,
       };
       if (dataset) dataset = { ...dataset, palette };
       return dataset

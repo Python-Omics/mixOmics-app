@@ -2,6 +2,7 @@ import type { IngestWarning } from '../lib/types';
 import type { FileRole, UploadedFile } from '../lib/project-state';
 import { useTranslate, type Translate } from '../i18n';
 import { CATALOG_KEYS, type MessageKey } from '../i18n/messages';
+import { WarningIcon } from './icons';
 
 /**
  * Claves de warning de ingesta que la UI conoce.
@@ -133,15 +134,19 @@ export function FileDetails({ file, onRoleChange }: Props) {
       </button>
 
       {file.warnings && file.warnings.length > 0 && (
-        <div className="rounded border border-amber-200 bg-amber-50 p-3">
-          <h4 className="text-sm font-medium text-amber-900">
-            {t('ingest.warningsTitle')}
+        <div className="rounded border border-sem-warning-border bg-sem-warning-bg p-3">
+          <h4 className="text-sm font-medium text-sem-warning">
+            {/* Icono + texto: la severidad no depende solo del color. */}
+            <span className="inline-flex items-start gap-1.5">
+              <WarningIcon className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{t('ingest.warningsTitle')}</span>
+            </span>
           </h4>
           <ul className="list-disc pl-5 mt-1 space-y-1">
             {file.warnings.map((warning, index) => (
               <li
                 key={`${warning.code}-${index}`}
-                className="text-sm text-amber-900"
+                className="text-sm text-sem-warning"
               >
                 {translateWarning(t, warning)}
               </li>

@@ -56,7 +56,7 @@ export function FileList({ files, onRemove, onRoleChange }: Props) {
             <button
               type="button"
               onClick={() => onRemove(f.filename)}
-              className="btn-ghost text-red-700 hover:bg-red-50"
+              className="btn-ghost text-sem-error hover:bg-sem-error-bg"
               aria-label={t('file.removeLabel', { filename: f.filename })}
             >
               <CloseIcon className="w-4 h-4" />

@@ -57,6 +57,7 @@ from app.schemas import (
     TargetSpec,
     VariableLoading,
     es_color_valido,
+    es_colormap_valido,
 )
 
 #: Registrador del worker. Los avisos salen por stderr, que el proceso
@@ -124,6 +125,21 @@ COLORES_BLOQUES = (
     "#bcbd22",
     "#17becf",
 )
+
+#: Mapa de temperatura del heatmap (CIM) cuando la receta no define otro.
+#:
+#: Es el que usa hoy la biblioteca (``plot_cim``): sin ``cmap`` en la
+#: receta, el CIM tiene que quedar **idéntico** al de siempre (S12.3,
+#: S8.1).
+CMAP_POR_DEFECTO_CIM = "Spectral_r"
+
+#: Colores de las correlaciones positiva y negativa cuando la receta no
+#: define otros (S13.3).
+#:
+#: Son los defaults de la biblioteca (``plot_circos`` y ``plot_network``):
+#: ``('#CE671C', '#343434')``. El default es apto para daltonismo (ΔE00
+#: 33.2 protan / 41.0 deutan / 38.7 tritan) y no se toca (S13.4).
+LINK_COLORS_POR_DEFECTO = ("#CE671C", "#343434")
 
 #: Cantidad de variables por bloque que muestran el heatmap (CIM) y la red
 #: de relevancia.
@@ -1279,14 +1295,21 @@ def _figura_circos(fitted: _FittedDiablo, ruta: Path) -> Figure:
 
     colores = _colores_de_clases(fitted)
 
-    figura, _ = plot_circos(
-        fitted.model,
-        cutoff=0.5,
-        components=(1, max(1, min(2, fitted.n_components))),
-        block_colors=_colores_de_bloques_si_hay_paleta(fitted),
-        group_colors=colores,
-        title="Circos plot",
-    )
+    argumentos: dict[str, Any] = {
+        "cutoff": 0.5,
+        "components": (1, max(1, min(2, fitted.n_components))),
+        "block_colors": _colores_de_bloques_si_hay_paleta(fitted),
+        "group_colors": colores,
+        "title": "Circos plot",
+    }
+
+    # Los colores de la correlación positiva y negativa: solo si la receta
+    # los define (S13.1). Sin ellos, la biblioteca usa sus defaults.
+    link_colors = _link_colors_de_la_paleta(fitted.palette)
+    if link_colors is not None:
+        argumentos["link_colors"] = link_colors
+
+    figura, _ = plot_circos(fitted.model, **argumentos)
 
     try:
         figura.savefig(ruta, format="png")
@@ -1520,6 +1543,36 @@ def _resolver_colores_clase(
     return colores
 
 
+def _cmap_de_la_paleta(paleta: PaletteSpec | None) -> str:
+    """El mapa de temperatura del heatmap: el de la receta o el de siempre.
+
+    Sin ``cmap`` en la receta, el CIM se dibuja con ``Spectral_r``, que es
+    exactamente lo que hace hoy (S12.3, S8.1). Con ``cmap`` en la receta,
+    manda el del usuario: el colormap es el mismo del "Color Key" del CIM
+    (S12.1).
+    """
+    if paleta is not None and paleta.cmap:
+        return paleta.cmap
+    return CMAP_POR_DEFECTO_CIM
+
+
+def _link_colors_de_la_paleta(
+    paleta: PaletteSpec | None,
+) -> tuple[str, str] | None:
+    """Los colores de correlación de la receta, o ``None`` si no los define.
+
+    ``None`` significa "no le pases nada a la biblioteca": sus defaults
+    (``('#CE671C', '#343434')``) son los de siempre y son aptos para
+    daltonismo (S13.3, S13.4). La tupla va en el orden
+    ``[positivo, negativo]`` (S13.2).
+    """
+    if paleta is None:
+        return None
+    if len(paleta.link_colors) != 2:
+        return None
+    return (paleta.link_colors[0], paleta.link_colors[1])
+
+
 def _paleta_efectiva(
     bloques: list[str],
     clases: list[str],
@@ -1528,24 +1581,38 @@ def _paleta_efectiva(
     """La paleta que se usó en las figuras, con los defaults ya resueltos.
 
     Es lo que queda en la provenance (S7.3): qué colores pintaron las
-    figuras y si vinieron de la receta o de los defaults del backend.
+    figuras y si vinieron de la receta o de los defaults del backend. Del
+    mapa de temperatura y de los colores de correlación también queda
+    constancia: los que se usaron de verdad, no los que se pidieron.
     """
+    link_colors = _link_colors_de_la_paleta(paleta)
+
     return {
         "source": "recipe" if paleta is not None else "defaults",
         "block_colors": _resolver_colores_bloque(bloques, paleta),
         "group_colors": _resolver_colores_clase(clases, paleta),
+        "cmap": _cmap_de_la_paleta(paleta),
+        "link_colors": list(
+            link_colors if link_colors is not None else LINK_COLORS_POR_DEFECTO
+        ),
     }
 
 
 def _paleta_del_proyecto(palette: PaletteSpec | None) -> PaletteSpec | None:
     """La paleta del proyecto, o ``None`` si no define ningun color.
 
-    Una paleta vacia (sin bloques ni clases) es como no tener paleta: las
-    figuras se dibujan con los defaults de siempre (S8.1).
+    Una paleta vacia (sin bloques ni clases, sin mapa y sin colores de
+    correlación) es como no tener paleta: las figuras se dibujan con los
+    defaults de siempre (S8.1).
     """
     if palette is None:
         return None
-    if not palette.block_colors and not palette.group_colors:
+    if (
+        not palette.block_colors
+        and not palette.group_colors
+        and not palette.link_colors
+        and not palette.cmap
+    ):
         return None
     return palette
 
@@ -1553,12 +1620,13 @@ def _paleta_del_proyecto(palette: PaletteSpec | None) -> PaletteSpec | None:
 def _paleta_sin_colores_invalidos(
     palette: PaletteSpec | None,
 ) -> PaletteSpec | None:
-    """Deja pasar solo los colores con un formato que la biblioteca entienda.
+    """Deja pasar solo lo que la biblioteca entiende.
 
-    La API ya valida los colores (S7.1), pero la receta vive en un
-    archivo de disco que alguien podria editar a mano. Un color invalido
-    que llega al worker tumba el job con un error opaco en el subproceso
-    (S7.2): mejor descartarlo y seguir con los defaults.
+    La API ya valida los colores y el mapa (S7.1), pero la receta vive en
+    un archivo de disco que alguien podria editar a mano. Un color invalido
+    (o un mapa que no existe) que llega al worker tumba el job con un
+    error opaco en el subproceso (S7.2): mejor descartarlo y seguir con los
+    defaults.
     """
     if palette is None:
         return None
@@ -1574,18 +1642,33 @@ def _paleta_sin_colores_invalidos(
         if es_color_valido(color)
     }
 
+    link_colors = list(palette.link_colors)
+    if len(link_colors) != 2 or not all(
+        es_color_valido(color) for color in link_colors
+    ):
+        link_colors = []
+
+    cmap = palette.cmap
+    if cmap is not None and not es_colormap_valido(cmap):
+        cmap = None
+
     if (
         len(block_colors) != len(palette.block_colors)
         or len(group_colors) != len(palette.group_colors)
+        or len(link_colors) != len(palette.link_colors)
+        or cmap != palette.cmap
     ):
         logger.warning(
-            "La paleta del proyecto trae colores con un formato invalido: "
-            "se descartan y las figuras usan los defaults para esos casos."
+            "La paleta del proyecto trae colores o un mapa con un formato "
+            "invalido: se descartan y las figuras usan los defaults para "
+            "esos casos."
         )
 
     return PaletteSpec(
         block_colors=block_colors,
         group_colors=group_colors,
+        link_colors=link_colors,
+        cmap=cmap,
     )
 
 
@@ -1691,7 +1774,9 @@ def _figura_heatmap(fitted: _FittedDiablo, ruta: Path) -> Figure | None:
         show_sample_names=muestras <= UMBRAL_NOMBRES_MUESTRA_HEATMAP,
         title="CIM - clustered heatmap",
         figsize=(14, 10),
-        cmap="Spectral_r",
+        # La escala de temperatura la manda la receta (S12.1). Sin mapa en
+        # la receta, es el de siempre: Spectral_r (S12.3).
+        cmap=_cmap_de_la_paleta(fitted.palette),
     )
 
     try:
@@ -1769,15 +1854,23 @@ def _figura_network(fitted: _FittedDiablo, ruta: Path) -> Figure | None:
         return None
 
     for corte in CORTES_RELEVANCE:
+        argumentos: dict[str, Any] = {
+            "cutoff": corte,
+            "components": (1, max(1, min(2, fitted.n_components))),
+            "block_colors": colores,
+            "title": f"Relevance network (|r| >= {corte})",
+            "figsize": (14, 9),
+        }
+
+        # Los colores de la correlación positiva y negativa: solo si la
+        # receta los define (S13.1). Sin ellos, la biblioteca usa sus
+        # defaults.
+        link_colors = _link_colors_de_la_paleta(fitted.palette)
+        if link_colors is not None:
+            argumentos["link_colors"] = link_colors
+
         try:
-            figura, eje = plot_network(
-                modelo,
-                cutoff=corte,
-                components=(1, max(1, min(2, fitted.n_components))),
-                block_colors=colores,
-                title=f"Relevance network (|r| >= {corte})",
-                figsize=(14, 9),
-            )
+            figura, eje = plot_network(modelo, **argumentos)
         except ValueError as exc:
             # La biblioteca lanza ValueError cuando ninguna correlación
             # llega al corte: se afloja y se vuelve a intentar.

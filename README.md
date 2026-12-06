@@ -91,6 +91,9 @@ Tres secciones:
   bloque. El usuario la confirma; sin esa confirmación el modelo no se puede
   encolar.
 - **Modelo**: PCA o DIABLO (por ahora), cantidad de componentes y variable de clase.
+- **Paleta de las figuras**: un color por bloque ómico, uno por clase de la
+  variable de clase, los dos colores de las correlaciones (positiva y negativa) y
+  el mapa de temperatura del heatmap.
 
 ### 3. Resultados
 

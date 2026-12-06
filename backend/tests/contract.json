@@ -85,7 +85,7 @@
     },
     {
       "name": "setDatasetPalette",
-      "descripcion": "Guarda la paleta de colores de las figuras de la receta (un color por bloque omico y uno por clase).",
+      "descripcion": "Guarda la paleta de colores de las figuras de la receta (un color por bloque omico y uno por clase, mas los colores de correlacion positiva/negativa y el mapa de temperatura del heatmap).",
       "method": "POST",
       "path": "/v1/datasets/{dataset_id}/palette/",
       "status": 200,
@@ -97,7 +97,9 @@
         "group_colors": {
           "wt": "#3cb44b",
           "ppar": "#e6194b"
-        }
+        },
+        "link_colors": ["#e6194b", "#4363d8"],
+        "cmap": "coolwarm"
       }
     },
     {
@@ -157,7 +159,7 @@
       ]
     },
     "dataset": {
-      "descripcion": "Receta de datos (POST /v1/datasets/, GET /v1/datasets/{id}/ y POST /v1/datasets/{id}/target/).",
+      "descripcion": "Receta de datos (POST /v1/datasets/, GET /v1/datasets/{id}/ y POST /v1/datasets/{id}/target/). El objeto 'palette' es null mientras la receta no tenga paleta; cuando lo tiene, sus campos (block_colors, group_colors, link_colors y cmap) son los que declara la entrada 'palette'.",
       "match": [
         { "method": "POST", "path": "/v1/datasets/" },
         { "method": "GET", "path": "/v1/datasets/*/" },
@@ -188,7 +190,9 @@
         { "path": "target", "kind": "object", "nullable": true },
         { "path": "palette", "kind": "object" },
         { "path": "palette.block_colors", "kind": "object" },
-        { "path": "palette.group_colors", "kind": "object" }
+        { "path": "palette.group_colors", "kind": "object" },
+        { "path": "palette.link_colors", "kind": "array" },
+        { "path": "palette.cmap", "kind": "string", "nullable": true }
       ]
     },
     "targetValues": {
@@ -305,6 +309,11 @@
         { "path": "result.provenance.preprocessing", "kind": "array" },
         { "path": "result.provenance.data_files", "kind": "array" },
         { "path": "result.provenance.palette", "kind": "object" },
+        { "path": "result.provenance.palette.source", "kind": "string" },
+        { "path": "result.provenance.palette.block_colors", "kind": "object" },
+        { "path": "result.provenance.palette.group_colors", "kind": "object" },
+        { "path": "result.provenance.palette.cmap", "kind": "string" },
+        { "path": "result.provenance.palette.link_colors", "kind": "array" },
         { "path": "result.provenance.created_at", "kind": "string" }
       ]
     }

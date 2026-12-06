@@ -243,6 +243,10 @@ export type AlignmentRequest = {
  * cadenas (hexadecimal o nombre de color de matplotlib) indexadas por el
  * nombre del bloque y por el valor de la clase.
  *
+ * Además, la paleta controla dos canales más (S12, S13): el mapa de
+ * temperatura del heatmap (`cmap`) y el par de colores de las correlaciones
+ * positiva y negativa (`link_colors`, en ese orden).
+ *
  * La paleta vive en la RECETA (S5), no en el modelo: el análisis la usa
  * sin que el renderer la mande en el `ModelRequest`.
  */
@@ -251,6 +255,19 @@ export type PaletteSpec = {
   block_colors: Record<string, string>;
   /** Un color por clase del target, indexado por el valor de la clase. */
   group_colors: Record<string, string>;
+  /**
+   * Los dos colores de las correlaciones: `[positivo, negativo]` (S13).
+   *
+   * Vacío: mandan los defaults de la librería (`#CE671C`, `#343434`).
+   * Cualquier otro tamaño lo rechaza el backend con `422`.
+   */
+  link_colors: string[];
+  /**
+   * El mapa de temperatura del heatmap (CIM), por nombre (S12).
+   *
+   * `null`: el CIM usa su colormap de siempre (`Spectral_r`).
+   */
+  cmap: string | null;
 };
 
 /**
@@ -333,7 +350,9 @@ export type DataFileFingerprint = {
  *
  * Es la paleta EFECTIVAMENTE usada en las figuras, con los defaults ya
  * resueltos: `source` dice de dónde salió (`recipe` o `defaults`) y los
- * colores son los que pintaron las figuras.
+ * colores son los que pintaron las figuras. Del mapa de temperatura y de
+ * los colores de correlación también queda constancia: los que se usaron
+ * de verdad, no los que se pidieron (S12, S13).
  */
 export type PaletteProvenance = {
   /** `recipe` si la paleta vino de la receta; `defaults` si son los del backend. */
@@ -342,6 +361,10 @@ export type PaletteProvenance = {
   block_colors: Record<string, string>;
   /** Un color por clase del target. */
   group_colors: Record<string, string>;
+  /** El mapa de temperatura que pintó el heatmap. */
+  cmap: string;
+  /** Los dos colores de correlación que se usaron: `[positivo, negativo]`. */
+  link_colors: string[];
 };
 
 /**

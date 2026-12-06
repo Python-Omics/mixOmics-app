@@ -5,6 +5,7 @@ import type { Figure, FigureKind, ModelResult } from '../lib/types';
 import { useTranslate } from '../i18n';
 import type { MessageKey } from '../i18n/messages';
 import { BiomarkersTable } from './BiomarkersTable';
+import { CloseIcon } from './icons';
 
 type Props = {
   result: ModelResult;
@@ -251,7 +252,13 @@ function FigureImage({
       ) : !fallo ? (
         <p className="text-sm text-slate-500">{t('results.figureLoading')}</p>
       ) : (
-        <p className="text-sm text-red-700">{t('results.figureError')}</p>
+        <p className="text-sm text-sem-error">
+          {/* Icono + texto: la severidad no depende solo del color. */}
+          <span className="inline-flex items-start gap-1.5">
+            <CloseIcon className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{t('results.figureError')}</span>
+          </span>
+        </p>
       )}
       <figcaption className="flex items-baseline justify-between gap-3 text-xs text-slate-500">
         <span>{etiqueta}</span>

@@ -38,6 +38,15 @@ PALETA_VALIDA = {
     "group_colors": {"A": "tab:blue", "B": "#3cb44b"},
 }
 
+#: La misma paleta, tal como queda guardada: los dos canales de S12/S13
+#: (``link_colors`` y ``cmap``) viajan con su default cuando la receta no
+#: los define.
+PALETA_VALIDA_GUARDADA = {
+    **PALETA_VALIDA,
+    "link_colors": [],
+    "cmap": None,
+}
+
 #: Firma binaria de un archivo PNG.
 FIRMA_PNG = b"\x89PNG\r\n\x1a\n"
 
@@ -203,11 +212,11 @@ def test_una_paleta_valida_se_guarda_en_la_receta(
 
     assert respuesta.status_code == 200, respuesta.text
     receta = respuesta.json()
-    assert receta["palette"] == PALETA_VALIDA
+    assert receta["palette"] == PALETA_VALIDA_GUARDADA
 
     # Y la receta guardada la trae.
     assert client.get(f"/v1/datasets/{dataset_id}/").json()["palette"] == (
-        PALETA_VALIDA
+        PALETA_VALIDA_GUARDADA
     )
 
 
@@ -232,11 +241,11 @@ def test_la_paleta_sobrevive_al_round_trip_de_disco(
             encoding="utf-8"
         )
     )
-    assert en_disco["palette"] == PALETA_VALIDA
+    assert en_disco["palette"] == PALETA_VALIDA_GUARDADA
 
     # Y el store la devuelve igual.
     assert client.get(f"/v1/datasets/{dataset_id}/").json()["palette"] == (
-        PALETA_VALIDA
+        PALETA_VALIDA_GUARDADA
     )
 
 
@@ -348,6 +357,8 @@ def test_una_paleta_vacia_se_guarda_como_paleta_vacia(
     assert segundo.json()["palette"] == {
         "block_colors": {},
         "group_colors": {},
+        "link_colors": [],
+        "cmap": None,
     }
 
 

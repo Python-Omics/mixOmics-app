@@ -47,6 +47,7 @@
 
   "theme.groupLabel": "Color theme · {count, plural, one {# available} other {# available}}",
   "theme.active": "Active",
+  "theme.cvdBadge": "Color-blind safe",
 
   "tutorial.title": "Tutorial",
   "tutorial.closeLabel": "Close tutorial",
@@ -120,6 +121,7 @@
   "errors.targetColumnMissing": "The specified class column is missing.",
   "errors.targetBlockNotAligned": "The block of the class variable is not included in the alignment.",
   "errors.invalidColor": "The color is not valid. Use a hexadecimal (#RGB, #RRGGBB, #RRGGBBAA) or a matplotlib color name.",
+  "errors.invalidColormap": "The colormap does not exist in the backend's matplotlib version. Pick one from the list.",
   "errors.targetNotSet": "The recipe does not have a class variable yet, so there are no classes to color.",
   "errors.rNotAvailable": "R is not available on this machine.",
   "errors.mixomicsNotAvailable": "The mixOmics R package is not available.",
@@ -234,6 +236,10 @@
   "palette.presetLegend": "Predefined palettes",
   "palette.blockLegend": "Color per omics block",
   "palette.classLegend": "Color per target variable class",
+  "palette.linkLegend": "Correlation colors",
+  "palette.linkPositive": "Positive",
+  "palette.linkNegative": "Negative",
+  "palette.cmapLegend": "Heatmap color scale",
   "palette.colorLabel": "Color of {name}",
   "palette.hexLabel": "Hexadecimal of {name}",
   "palette.restoreDefault": "Restore",

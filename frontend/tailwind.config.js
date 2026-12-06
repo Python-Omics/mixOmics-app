@@ -22,6 +22,24 @@ export default {
           800: 'var(--p-800)',
           900: 'var(--p-900)',
         },
+        /*
+         * Semántica compartida: error y advertencia.
+         *
+         * Los valores vienen de las custom properties `--sem-*` (ver
+         * src/styles/globals.css). Los 5 temas que existían hasta ahora
+         * usan los mismos valores que tenía Tailwind hardcodeados
+         * (`red-700`/`red-50`/`red-200` y `amber-800`/`amber-50`/
+         * `amber-200`), así que el aspecto no cambia; lo que cambia es que
+         * un tema apto para daltonismo puede redefinir los roles.
+         */
+        sem: {
+          error: 'var(--sem-error)',
+          'error-bg': 'var(--sem-error-bg)',
+          'error-border': 'var(--sem-error-border)',
+          warning: 'var(--sem-warning)',
+          'warning-bg': 'var(--sem-warning-bg)',
+          'warning-border': 'var(--sem-warning-border)',
+        },
       },
       fontFamily: {
         sans: [

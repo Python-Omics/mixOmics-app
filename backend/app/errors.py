@@ -53,6 +53,12 @@ class ErrorCode(StrEnum):
     de color de matplotlib (S7.1). Un color inválido nunca llega al
     worker: este corre en un subproceso y el error sería opaco (S7.2).
 
+    ``E_INVALID_COLORMAP`` se lanza cuando la paleta nombra un mapa de
+    temperatura del heatmap que no está en la lista permitida de mapas de
+    matplotlib (S12.2, S12.4). Es un código **propio** y no una reutilización
+    de ``E_INVALID_COLOR``: son cosas distintas (un color contra un mapa) y
+    el renderer traduce por código.
+
     ``E_TARGET_NOT_SET`` se lanza cuando se piden los valores de la variable
     de clase de una receta que todavía no tiene variable de clase.
     """
@@ -78,8 +84,9 @@ class ErrorCode(StrEnum):
     E_MODEL_UNKNOWN = "E_MODEL_UNKNOWN"
     E_TARGET_COLUMN_MISSING = "E_TARGET_COLUMN_MISSING"
 
-    # Precondiciones de la paleta de las figuras (S7.1)
+    # Precondiciones de la paleta de las figuras (S7.1, S12.2)
     E_INVALID_COLOR = "E_INVALID_COLOR"
+    E_INVALID_COLORMAP = "E_INVALID_COLORMAP"
     E_TARGET_NOT_SET = "E_TARGET_NOT_SET"
 
     # Precondiciones de la alineación (RF-2, S39)
@@ -134,6 +141,7 @@ HTTP_STATUS_BY_CODE: dict[ErrorCode, int] = {
     ErrorCode.E_MODEL_UNKNOWN: 422,
     ErrorCode.E_TARGET_COLUMN_MISSING: 422,
     ErrorCode.E_INVALID_COLOR: 422,
+    ErrorCode.E_INVALID_COLORMAP: 422,
     ErrorCode.E_TARGET_NOT_SET: 404,
     ErrorCode.E_TARGET_BLOCK_NOT_ALIGNED: 422,
     ErrorCode.E_R_NOT_AVAILABLE: 503,

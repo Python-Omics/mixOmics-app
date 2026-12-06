@@ -11,6 +11,7 @@ import {
 import { useProject } from '../lib/project-state';
 import { useTranslate, type Translate } from '../i18n';
 import { CATALOG_KEYS, type MessageKey } from '../i18n/messages';
+import { CloseIcon, WarningIcon } from '../components/icons';
 
 type Props = {
   onNext: () => void;
@@ -54,6 +55,7 @@ const ERROR_MESSAGE_KEYS = [
   ['E_TARGET_COLUMN_MISSING', 'errors.targetColumnMissing'],
   ['E_TARGET_BLOCK_NOT_ALIGNED', 'errors.targetBlockNotAligned'],
   ['E_INVALID_COLOR', 'errors.invalidColor'],
+  ['E_INVALID_COLORMAP', 'errors.invalidColormap'],
   ['E_TARGET_NOT_SET', 'errors.targetNotSet'],
   ['E_R_NOT_AVAILABLE', 'errors.rNotAvailable'],
   ['E_MIXOMICS_NOT_AVAILABLE', 'errors.mixomicsNotAvailable'],
@@ -313,6 +315,20 @@ export function LoadPage({ onNext }: Props) {
 
   const canContinue = state.files.length > 0;
 
+  /**
+   * Icono del banner de estado.
+   *
+   * La severidad no puede depender solo del color (WCAG 1.4.1): el error
+   * lleva una X y la advertencia un triángulo. El icono es decorativo
+   * (`aria-hidden`): el texto del banner ya comunica la severidad.
+   */
+  const IconoEstado =
+    status?.kind === 'error'
+      ? CloseIcon
+      : status?.kind === 'warn'
+        ? WarningIcon
+        : null;
+
   return (
     <div className="max-w-3xl xl:max-w-5xl space-y-5">
       <header className="flex items-start justify-between gap-4">
@@ -340,13 +356,18 @@ export function LoadPage({ onNext }: Props) {
           role="status"
           className={`text-sm rounded px-3 py-2 border ${
             status.kind === 'error'
-              ? 'text-red-700 bg-red-50 border-red-200'
+              ? 'text-sem-error bg-sem-error-bg border-sem-error-border'
               : status.kind === 'warn'
-                ? 'text-amber-800 bg-amber-50 border-amber-200'
+                ? 'text-sem-warning bg-sem-warning-bg border-sem-warning-border'
                 : 'text-slate-700 bg-pharma-50 border-pharma-200'
           }`}
         >
-          {status.text}
+          <span className="inline-flex items-start gap-2">
+            {IconoEstado && (
+              <IconoEstado className="mt-0.5 h-4 w-4 shrink-0" />
+            )}
+            <span>{status.text}</span>
+          </span>
         </p>
       )}
 

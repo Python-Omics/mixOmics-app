@@ -11,6 +11,26 @@
  * primary) cumpla WCAG AA (≥4.5:1). Con 0.88 fallaba en 2 de 4 paletas.
  *
  * Ver `verify-theme-contrast.js` para los ratios exactos de cada tema.
+ *
+ * ─── Temas aptos para daltonismo (S11) ─────────────────────────────────────
+ *
+ * `clinical-teal` y `ward-emerald` además de la rampa de marca redefinen
+ * la SEMÁNTICA (error/advertencia): con la advertencia en el eje azul
+ * (#1d4ed8) los dos roles se separan 60.9 ΔE00 (deutan), 52.6 (protan),
+ * 58.8 (tritan) y 44.1 (normal), y ambos cumplen AA sobre su fondo.
+ *
+ * La restricción es dura: con la advertencia en azul, el acento de marca
+ * NO puede ser violeta, índigo, azul, fucsia ni rosa (colisiona con la
+ * advertencia: ΔE00 0.7 a 6.0). Por eso los únicos dos acentos libres son
+ * el teal y el esmeralda.
+ *
+ * Los acentos de los 5 temas "de siempre" YA PASAN la medición (mínimo
+ * ΔE00 del acento contra error y advertencia: 13.8 a 33.9): lo que estaba
+ * roto era la semántica compartida, no el acento.
+ *
+ * La marca `cvdSafe` la muestra el selector de temas COMO TEXTO (no como
+ * un punto de color): el sello tiene que poder leerse sin depender del
+ * canal que está en duda.
  */
 
 export type ThemeId =
@@ -18,13 +38,23 @@ export type ThemeId =
   | 'sterile-aqua'
   | 'minted-hygiene'
   | 'soft-bandage'
-  | 'immunity-citrus';
+  | 'immunity-citrus'
+  | 'clinical-teal'
+  | 'ward-emerald';
 
 export type Theme = {
   id: ThemeId;
+  /** Nombre propio del tema: en inglés, como la nomenclatura científica. */
   name: string;
   /** Colores base de la paleta médica para el swatch preview */
   swatch: string[];
+  /**
+   * El tema es apto para daltonismo.
+   *
+   * No es solo el acento: la semántica (error/advertencia) también se
+   * separa bajo las tres dicromacias. La marca se muestra como texto.
+   */
+  cvdSafe?: boolean;
 };
 
 export const THEMES: Theme[] = [
@@ -52,6 +82,18 @@ export const THEMES: Theme[] = [
     id: 'immunity-citrus',
     name: 'Immunity Citrus',
     swatch: ['#F7FFF4', '#DFF7C9', '#A6E65A', '#FFB703', '#2B3A1F'] as string[],
+  },
+  {
+    id: 'clinical-teal',
+    name: 'Clinical Teal',
+    swatch: ['#F0FDFA', '#CCFBF1', '#5EEAD4', '#0D9488', '#042F2E'] as string[],
+    cvdSafe: true,
+  },
+  {
+    id: 'ward-emerald',
+    name: 'Ward Emerald',
+    swatch: ['#F0FDF4', '#DCFCE7', '#86EFAC', '#059669', '#052E16'] as string[],
+    cvdSafe: true,
   },
 ];
 

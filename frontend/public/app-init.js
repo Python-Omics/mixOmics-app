@@ -19,6 +19,8 @@
     'minted-hygiene',
     'soft-bandage',
     'immunity-citrus',
+    'clinical-teal',
+    'ward-emerald',
   ];
   var DEFAULT_LANG = 'es';
   var VALID_LANGS = ['es', 'en'];
