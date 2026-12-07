@@ -6,19 +6,33 @@
  * una clave que este renderer todavía no conoce, así que la resolución
  * tiene que poder FALLAR sin romper la vista (S4.4).
  *
- * Hay dos familias de avisos y cada una tiene su whitelist:
+ * Hay tres familias de avisos y cada una tiene su whitelist:
  *
  *   - `ingest.warnings.*`: los avisos de la carga de archivos (los muestra
  *     la tarjeta de `FileDetails`);
  *   - `result.warnings.*`: los avisos del análisis (las figuras que no se
- *     pudieron generar; los muestra la pantalla de Resultados).
+ *     pudieron generar; los muestra la pantalla de Resultados);
+ *   - `job.warnings.*`: los avisos del JOB (los del reporte: una figura que
+ *     el análisis declaró y que ya no está en disco).
  *
- * Las dos whitelists están SEPARADAS a propósito: si compartieran claves,
- * la tarjeta de avisos de la carga aceptaría avisos del análisis (y el
+ * Las whitelists están SEPARADAS a propósito: si compartieran claves, la
+ * tarjeta de avisos de la carga aceptaría avisos del análisis (y el
  * análisis aceptaría avisos de la carga).
  */
 
 import { CATALOG_KEYS, type MessageKey } from '../i18n/messages';
+
+/**
+ * Claves de aviso del JOB que la UI conoce.
+ *
+ * La familia es propia: el aviso vive en el job (el del reporte), no en el
+ * resultado del análisis, así que su clave es `job.warnings.*` y no
+ * `result.warnings.*`. Hoy la única es `W_REPORT_FIGURE_MISSING`: la
+ * figura que el análisis declaró y que ya no está en disco.
+ */
+export const SUPPORTED_JOB_WARNING_KEYS: ReadonlySet<string> = new Set([
+  'job.warnings.reportFigureMissing',
+]);
 
 /**
  * Resuelve la `message_key` de un aviso contra el catálogo.

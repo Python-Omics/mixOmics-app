@@ -1,0 +1,200 @@
+"""Tipografía, márgenes y pie de página del reporte (S1, S3).
+
+La fuente es DejaVu Sans embebida: las figuras de matplotlib usan la misma
+familia, así que el documento y las figuras hablan la misma tipografía. Si
+el TTF no está (sistema sin el paquete de fuentes), se cae a Helvetica.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.units import cm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen import canvas
+
+#: Rutas del DejaVu Sans en la imagen.
+RUTA_DEJAVU = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+RUTA_DEJAVU_NEGRITA = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
+
+#: Nombres con los que se registran las fuentes.
+FUENTE = "Pythomics-DejaVu"
+FUENTE_NEGRITA = "Pythomics-DejaVu-Bold"
+
+#: Márgenes del documento (S3: en un solo lugar).
+MARGEN_SUPERIOR = 2 * cm
+MARGEN_INFERIOR = 2 * cm
+MARGEN_IZQUIERDO = 2 * cm
+MARGEN_DERECHO = 2 * cm
+
+#: Altura del pie de página desde el borde inferior.
+ALTURA_PIE = 1.1 * cm
+
+#: Alto máximo de una figura: deja sitio para el pie de foto y la leyenda.
+ALTO_MAXIMO_FIGURA = 8.5 * cm
+
+#: Colores del documento.
+COLOR_TITULO = colors.HexColor("#1F2933")
+COLOR_SECCION = colors.HexColor("#234E70")
+COLOR_TEXTO = colors.HexColor("#2B2B2B")
+COLOR_SUAVE = colors.HexColor("#6B7280")
+COLOR_FILA = colors.HexColor("#F2F6F8")
+COLOR_LINEA = colors.HexColor("#D6DEE3")
+COLOR_CABECERA = colors.HexColor("#234E70")
+
+
+def _registrar(nombre: str, ruta: Path) -> None:
+    """Registra un TTF, salvo que ya esté registrado."""
+    if nombre in pdfmetrics.getRegisteredFontNames():
+        return
+    pdfmetrics.registerFont(TTFont(nombre, str(ruta)))
+
+
+def registrar_fuentes() -> tuple[str, str]:
+    """Registra DejaVu Sans y devuelve los nombres de la normal y la negrita."""
+    if not RUTA_DEJAVU.is_file():
+        return "Helvetica", "Helvetica-Bold"
+    _registrar(FUENTE, RUTA_DEJAVU)
+    if RUTA_DEJAVU_NEGRITA.is_file():
+        _registrar(FUENTE_NEGRITA, RUTA_DEJAVU_NEGRITA)
+        return FUENTE, FUENTE_NEGRITA
+    return FUENTE, FUENTE
+
+
+def estilos() -> dict[str, ParagraphStyle]:
+    """Devuelve los estilos del documento, con la fuente ya registrada."""
+    normal, negrita = registrar_fuentes()
+    return {
+        "titulo": ParagraphStyle(
+            "titulo",
+            fontName=negrita,
+            fontSize=20,
+            leading=24,
+            textColor=COLOR_TITULO,
+            spaceAfter=4,
+        ),
+        "marca": ParagraphStyle(
+            "marca",
+            fontName=negrita,
+            fontSize=9,
+            leading=12,
+            textColor=COLOR_SECCION,
+            spaceAfter=2,
+        ),
+        "subtitulo": ParagraphStyle(
+            "subtitulo",
+            fontName=normal,
+            fontSize=9.5,
+            leading=13,
+            textColor=COLOR_SUAVE,
+            spaceAfter=20,
+        ),
+        "detalle_rotulo": ParagraphStyle(
+            "detalle_rotulo",
+            fontName=negrita,
+            fontSize=8.5,
+            leading=11,
+            textColor=COLOR_SECCION,
+            spaceAfter=2,
+        ),
+        "detalle": ParagraphStyle(
+            "detalle",
+            fontName=normal,
+            fontSize=8.5,
+            leading=11,
+            textColor=COLOR_TEXTO,
+            leftIndent=10,
+            spaceAfter=1,
+        ),
+        "seccion": ParagraphStyle(
+            "seccion",
+            fontName=negrita,
+            fontSize=13,
+            leading=16,
+            textColor=COLOR_SECCION,
+            spaceAfter=8,
+        ),
+        "cuerpo": ParagraphStyle(
+            "cuerpo",
+            fontName=normal,
+            fontSize=9.5,
+            leading=13,
+            textColor=COLOR_TEXTO,
+            spaceAfter=3,
+        ),
+        "pie": ParagraphStyle(
+            "pie",
+            fontName=normal,
+            fontSize=7.5,
+            leading=9,
+            textColor=COLOR_SUAVE,
+            spaceAfter=8,
+        ),
+        "ausencia": ParagraphStyle(
+            "ausencia",
+            fontName=normal,
+            fontSize=9,
+            leading=12,
+            textColor=COLOR_SUAVE,
+            alignment=1,
+        ),
+        "celda": ParagraphStyle(
+            "celda",
+            fontName=normal,
+            fontSize=8,
+            leading=10,
+            textColor=COLOR_TEXTO,
+        ),
+        "celda_cabecera": ParagraphStyle(
+            "celda_cabecera",
+            fontName=negrita,
+            fontSize=8,
+            leading=10,
+            textColor=colors.white,
+        ),
+    }
+
+
+class CanvasConPie(canvas.Canvas):
+    """Canvas que dibuja el pie cuando ya sabe cuántas páginas tiene el PDF.
+
+    ``canvasmaker`` no sabe el total de páginas mientras construye: el pie
+    con "pág N/M" se dibuja al final, con el total ya conocido.
+    """
+
+    def __init__(
+        self,
+        *args: object,
+        pie_texto=None,
+        fuente: str = "Helvetica",
+        **kwargs: object,
+    ) -> None:
+        super().__init__(*args, **kwargs)
+        self._estados: list[dict] = []
+        self._pie_texto = pie_texto
+        self._fuente = fuente
+        self.total_paginas = 0
+
+    def showPage(self) -> None:
+        self._estados.append(dict(self.__dict__))
+        self._startPage()
+
+    def save(self) -> None:
+        total = len(self._estados)
+        for estado in self._estados:
+            self.__dict__.update(estado)
+            self._dibujar_pie(self._pageNumber, total)
+            super().showPage()
+        self.total_paginas = total
+        super().save()
+
+    def _dibujar_pie(self, numero: int, total: int) -> None:
+        if self._pie_texto is None:
+            return
+        self.setFont(self._fuente, 7.5)
+        self.setFillColor(COLOR_SUAVE)
+        self.drawCentredString(A4[0] / 2, ALTURA_PIE, self._pie_texto(numero, total))

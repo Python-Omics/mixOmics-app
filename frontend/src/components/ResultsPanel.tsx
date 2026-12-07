@@ -4,19 +4,26 @@ import {
   useId,
   useRef,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { api } from '../lib/api';
+import { api, buildErrorMessage, buildErrorValues, resolveErrorMessageKey } from '../lib/api';
 import type {
   Figure,
   FigureKind,
   FigureWarning,
+  Job,
+  JobWarning,
   ModelResult,
+  ProgressStage,
 } from '../lib/types';
-import { useTranslate, type Translate } from '../i18n';
+import { useLang, useTranslate, type Translate } from '../i18n';
 import type { MessageKey } from '../i18n/messages';
-import { resolveWarningMessageKey } from '../lib/warnings';
+import {
+  resolveWarningMessageKey,
+  SUPPORTED_JOB_WARNING_KEYS,
+} from '../lib/warnings';
 import { BiomarkersTable } from './BiomarkersTable';
 import { CheckIcon, CloseIcon, WarningIcon } from './icons';
 
@@ -56,6 +63,29 @@ const SUPPORTED_RESULT_WARNING_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Aviso que el banner de la pantalla de Resultados sabe mostrar.
+ *
+ * Son dos familias con la misma forma: la del RESULTADO (`result.warnings.*`,
+ * las figuras que no se pudieron generar) y la del JOB (`job.warnings.*`, los
+ * hechos que el reporte encontró). El banner las junta en una sola lista.
+ */
+type AvisoDelBanner = FigureWarning | JobWarning;
+
+/**
+ * Resuelve la clave de un aviso contra la whitelist de SU familia.
+ *
+ * Las familias no se mezclan: un aviso del job (`job.warnings.*`) no se
+ * resuelve contra la whitelist del resultado, ni al revés. Una clave
+ * desconocida (un backend más nuevo) cae en el texto genérico.
+ */
+function resolverClaveDeAviso(messageKey: string): MessageKey | null {
+  const familia = messageKey.startsWith('job.warnings.')
+    ? SUPPORTED_JOB_WARNING_KEYS
+    : SUPPORTED_RESULT_WARNING_KEYS;
+  return resolveWarningMessageKey(messageKey, familia);
+}
+
+/**
  * Etiqueta legible de una figura a partir de su nombre interno.
  *
  * El backend manda el nombre interno (`"heatmap"`); el usuario tiene que ver
@@ -82,7 +112,7 @@ function etiquetaDeFigura(t: Translate, nombre: string): string {
  * El tono es de ADVERTENCIA, no de error: el análisis es válido y completo
  * salvo por esa figura (S4.2).
  */
-function FigureWarningsBanner({ avisos }: { avisos: FigureWarning[] }) {
+function FigureWarningsBanner({ avisos }: { avisos: AvisoDelBanner[] }) {
   const t = useTranslate();
 
   // Un grupo por código, en el orden en que llegaron los avisos.
@@ -110,10 +140,7 @@ function FigureWarningsBanner({ avisos }: { avisos: FigureWarning[] }) {
   }
 
   const lineas = [...grupos.entries()].map(([codigo, grupo]) => {
-    const clave = resolveWarningMessageKey(
-      grupo.messageKey,
-      SUPPORTED_RESULT_WARNING_KEYS,
-    );
+    const clave = resolverClaveDeAviso(grupo.messageKey);
     const figuras = grupo.figuras.join(', ');
 
     // Clave desconocida (o sin figura nombrada): texto genérico, nunca la
@@ -751,6 +778,312 @@ function FigureImage({
   );
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Reporte PDF (S16)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Nombre del artefacto del reporte, SIN extensión.
+ *
+ * La extensión no la decide el renderer: sale del `content-type` de la
+ * respuesta del backend (`application/pdf` → `.pdf`). El nombre lo usa el
+ * proceso main para armar la URL `/v1/artefactos/{job_id}/reporte.pdf`.
+ */
+const NOMBRE_REPORTE = 'reporte';
+
+/**
+ * Frecuencia del polling del job del reporte.
+ *
+ * La misma que el polling del análisis: el renderer es el dueño de la
+ * máquina de estados de la UI.
+ */
+const POLLING_MS = 700;
+
+/**
+ * Etapas del job del reporte.
+ *
+ * El backend arma el reporte con las etapas del ANÁLISIS (`load` y
+ * `figures`): no hay una etapa nueva, así que el rótulo es el mismo que el
+ * de la barra del análisis (S16).
+ */
+const ETAPAS_DEL_REPORTE: Partial<Record<ProgressStage, MessageKey>> = {
+  load: 'job.stage.load',
+  figures: 'job.stage.figures',
+};
+
+/**
+ * Avisos del job de reporte, compartidos entre la cabecera y el panel.
+ *
+ * El control del reporte se dibuja en la cabecera de la pantalla de
+ * Resultados (junto a "Exportar todas") y el banner de avisos se dibuja en
+ * el panel: los dos son HERMANOS en el árbol de React, no ancestros. Sin
+ * este store, el aviso del job de reporte no llegaría al banner, y el
+ * banner es UNO solo (dos avisos del mismo hecho es ruido).
+ */
+type AvisosDelReporte = {
+  /** Job de análisis al que pertenecen los avisos. */
+  analysisJobId: string;
+  warnings: JobWarning[];
+};
+
+let avisosDelReporte: AvisosDelReporte = { analysisJobId: '', warnings: [] };
+const suscriptoresDelReporte = new Set<() => void>();
+
+/** Publica los avisos del job de reporte. */
+function publicarAvisosDelReporte(
+  analysisJobId: string,
+  warnings: JobWarning[],
+) {
+  avisosDelReporte = { analysisJobId, warnings };
+  suscriptoresDelReporte.forEach((notificar) => notificar());
+}
+
+/** Suscripción al store de avisos (para `useSyncExternalStore`). */
+function suscribirAvisosDelReporte(notificar: () => void) {
+  suscriptoresDelReporte.add(notificar);
+  return () => {
+    suscriptoresDelReporte.delete(notificar);
+  };
+}
+
+/** Instantánea del store: la referencia cambia solo cuando se publica. */
+function leerAvisosDelReporte(): AvisosDelReporte {
+  return avisosDelReporte;
+}
+
+/**
+ * Control del reporte PDF (S16).
+ *
+ * El botón encola el reporte (`POST /v1/reporte/`): responde `202
+ * {job_id}` y el reporte es un job de la MISMA cola que los análisis, así
+ * que su progreso va en la misma barra y con las mismas etiquetas de etapa.
+ *
+ * El renderer NUNCA manda rutas: el PDF lo baja y lo escribe el proceso
+ * main (el canal `file:save` con `kind: 'reporte'`), que es el que le
+ * pregunta al usuario el destino (S3.2). El botón "Guardar como…" es el
+ * que dispara esa escritura: generar el reporte no guarda nada solo, y no
+ * abre el explorador (S3.6).
+ */
+function ReportControls({ jobId }: { jobId: string }) {
+  const t = useTranslate();
+  const { lang } = useLang();
+  /** Narrativa del LLM: apagada por defecto (S13). */
+  const [narrativa, setNarrativa] = useState(false);
+  /** Job del reporte, una vez encolado. */
+  const [reportJobId, setReportJobId] = useState<string | null>(null);
+  const [job, setJob] = useState<Job | null>(null);
+  const [encolando, setEncolando] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [estado, setEstado] = useState<EstadoExportacion | null>(null);
+
+  /**
+   * Polling del job del reporte.
+   *
+   * Se consulta hasta que llega a un estado terminal, igual que el
+   * análisis (S23).
+   */
+  useEffect(() => {
+    if (!reportJobId) return;
+
+    let vivo = true;
+    let timer: number | undefined;
+
+    const consultar = async () => {
+      const res = await api.getJob(reportJobId);
+      if (!vivo) return;
+      if (res.ok && res.data) {
+        const actual = res.data;
+        setJob(actual);
+        if (
+          actual.status === 'completed' ||
+          actual.status === 'failed' ||
+          actual.status === 'cancelled'
+        ) {
+          return;
+        }
+      }
+      timer = window.setTimeout(consultar, POLLING_MS);
+    };
+
+    void consultar();
+
+    return () => {
+      vivo = false;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [reportJobId]);
+
+  /**
+   * Los avisos del job van al banner del panel.
+   *
+   * El aviso del reporte es un hecho del JOB (no del resultado del
+   * análisis), así que se publica aparte y el banner lo junta con los del
+   * resultado.
+   */
+  useEffect(() => {
+    if (job?.status !== 'completed') return;
+    publicarAvisosDelReporte(jobId, job.warnings ?? []);
+  }, [job, jobId]);
+
+  const enCurso = job?.status === 'queued' || job?.status === 'running';
+  const listo = job?.status === 'completed';
+  const etapa = job?.progress?.stage;
+  const etiquetaEtapa = etapa
+    ? t(ETAPAS_DEL_REPORTE[etapa] ?? 'results.reportRunning')
+    : null;
+
+  /**
+   * Error del job del reporte, si el job falló.
+   *
+   * El backend no traduce: manda `code` + `message_key` y el renderer
+   * resuelve la clave contra el catálogo (S22).
+   */
+  const errorDelJob = (() => {
+    if (job?.status !== 'failed' || !job.error) return null;
+    const clave = resolveErrorMessageKey({
+      code: job.error.code,
+      messageKey: job.error.message_key,
+      detail: job.error.detail,
+    });
+    if (!clave) return t('common.error');
+    const texto = t(clave, buildErrorValues(job.error.detail));
+    return texto === clave ? t('common.error') : texto;
+  })();
+
+  /** Encola el reporte del análisis terminado. */
+  const generar = async () => {
+    setEncolando(true);
+    setError(null);
+    setEstado(null);
+    setJob(null);
+    try {
+      const res = await api.runReport({
+        job_id: jobId,
+        language: lang,
+        include_llm_narrative: narrativa,
+      });
+      if (!res.ok || !res.data) {
+        setError(
+          buildErrorMessage(res, t) ??
+            t('results.reportError', { detail: t('common.error') }),
+        );
+        return;
+      }
+      setReportJobId(res.data.job_id);
+    } catch (err) {
+      setError(
+        t('results.reportError', { detail: (err as Error).message }),
+      );
+    } finally {
+      setEncolando(false);
+    }
+  };
+
+  /** Escribe el PDF en el destino que elige el usuario. */
+  const guardar = async () => {
+    setGuardando(true);
+    try {
+      const res = await window.pyxAPI.file.save(jobId, NOMBRE_REPORTE, 'reporte');
+      // Cancelar no es un error: no se muestra ningún aviso (S3.4).
+      if (res.canceled) {
+        setEstado(null);
+        return;
+      }
+      if (!res.ok) {
+        setEstado({
+          tono: 'error',
+          texto: t('results.reportSaveError', {
+            detail: res.error ?? t('common.error'),
+          }),
+        });
+        return;
+      }
+      setEstado({
+        tono: 'ok',
+        texto: res.renamed
+          ? t('results.reportDoneRenamed', { path: res.path ?? '' })
+          : t('results.reportDone', { path: res.path ?? '' }),
+        // La ruta no viaja acá: el main la tiene registrada bajo este par.
+        revelar: { jobId, name: NOMBRE_REPORTE, label: t('results.reportName') },
+      });
+    } catch (err) {
+      setEstado({
+        tono: 'error',
+        texto: t('results.reportSaveError', { detail: (err as Error).message }),
+      });
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col items-end gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <label className="flex items-center gap-1.5 text-xs text-slate-600">
+          <input
+            type="checkbox"
+            checked={narrativa}
+            onChange={(evento) => setNarrativa(evento.target.checked)}
+            disabled={encolando || enCurso}
+            className="h-3.5 w-3.5 rounded border-slate-300"
+          />
+          <span>{t('results.reportNarrative')}</span>
+        </label>
+        <button
+          type="button"
+          className="btn-secondary focus-visible:ring-2 focus-visible:ring-pharma-500"
+          onClick={() => void generar()}
+          disabled={encolando || enCurso}
+        >
+          {encolando || enCurso
+            ? t('results.reportRunning')
+            : t('results.reportButton')}
+        </button>
+      </div>
+      {enCurso && etapa && (
+        <div className="w-56 space-y-1">
+          {/*
+            Barra INDETERMINADA: el progreso es por etapa y no tiene
+            porcentaje (S30), así que no lleva `aria-valuenow`.
+          */}
+          <div
+            role="progressbar"
+            aria-label={t('results.reportProgressLabel')}
+            className="h-2 w-full rounded-full bg-pharma-100 overflow-hidden"
+          >
+            <div className="h-full w-1/3 animate-pulse bg-pharma-500" />
+          </div>
+          <p className="text-xs text-slate-600">{etiquetaEtapa}</p>
+        </div>
+      )}
+      {listo && (
+        <button
+          type="button"
+          className="btn-secondary focus-visible:ring-2 focus-visible:ring-pharma-500"
+          onClick={() => void guardar()}
+          disabled={guardando}
+        >
+          {t('results.reportSaveAs')}
+        </button>
+      )}
+      {(error ?? errorDelJob) && (
+        <p
+          role="alert"
+          className="text-xs text-sem-error bg-sem-error-bg border border-sem-error-border rounded px-2 py-1"
+        >
+          {/* Icono + texto: la severidad no depende solo del color. */}
+          <span className="inline-flex items-start gap-1.5">
+            <CloseIcon className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{error ?? errorDelJob}</span>
+          </span>
+        </p>
+      )}
+      <ExportStatusMessage estado={estado} />
+    </div>
+  );
+}
+
 /**
  * Control "Exportar todas": exporta TODAS las figuras de la corrida con
  * un solo selector de carpeta (S2.1).
@@ -816,16 +1149,23 @@ export function ExportAllButton({
 
   return (
     <div className="flex flex-col items-end gap-2">
-      <button
-        type="button"
-        className="btn-secondary focus-visible:ring-2 focus-visible:ring-pharma-500"
-        onClick={exportar}
-        disabled={exportando}
-        aria-label={t('results.exportAllLabel')}
-      >
-        <DownloadIcon className="h-4 w-4" />
-        {exportando ? t('results.exportAllRunning') : t('results.exportAll')}
-      </button>
+      {/*
+        "Exportar todas" y el control del reporte van juntos: son las dos
+        acciones de salida de la pantalla (S16).
+      */}
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        <button
+          type="button"
+          className="btn-secondary focus-visible:ring-2 focus-visible:ring-pharma-500"
+          onClick={exportar}
+          disabled={exportando}
+          aria-label={t('results.exportAllLabel')}
+        >
+          <DownloadIcon className="h-4 w-4" />
+          {exportando ? t('results.exportAllRunning') : t('results.exportAll')}
+        </button>
+        <ReportControls jobId={jobId} />
+      </div>
       <ExportStatusMessage estado={estado} />
     </div>
   );
@@ -861,14 +1201,39 @@ export function ResultsPanel({ result, jobId }: Props) {
     disparadorRef.current?.focus();
   }, []);
 
+  /**
+   * Avisos del job de reporte.
+   *
+   * Los publica el control del reporte (que vive en la cabecera): el
+   * banner los junta con los del resultado del análisis, para que el
+   * usuario lea UN aviso por hecho.
+   */
+  const avisosDelReporte = useSyncExternalStore(
+    suscribirAvisosDelReporte,
+    leerAvisosDelReporte,
+  );
+  const avisosDelJob =
+    avisosDelReporte.analysisJobId === jobId ? avisosDelReporte.warnings : [];
+
   return (
     <div className="space-y-4">
       {/*
-        Avisos del análisis (las figuras que no se pudieron generar). Van
+        Avisos del análisis (las figuras que no se pudieron generar) y los
+        del job de reporte (las figuras que ya no están en disco): van en
+        el MISMO banner, porque son el mismo hecho para el usuario. Van
         ARRIBA de la grilla de figuras: es lo primero que hay que leer
         antes de mirar los resultados (S4.1).
       */}
-      <FigureWarningsBanner avisos={result.warnings ?? []} />
+      <FigureWarningsBanner
+        avisos={[...(result.warnings ?? []), ...avisosDelJob]}
+      />
+
+      {/*
+        Sin figuras no hay "Exportar todas" en la cabecera (allí vive el
+        control del reporte, S16): el botón tiene que existir igual, así
+        que va acá.
+      */}
+      {result.figures.length === 0 && <ReportControls jobId={jobId} />}
 
       {result.figures.length > 0 && (
         <section

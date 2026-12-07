@@ -21,6 +21,7 @@
  * | `savePalette`         | POST /v1/datasets/{id}/palette/        | `Dataset`        |
  * | `getTargetValues`     | GET  /v1/datasets/{id}/target/values/  | `TargetValues`   |
  * | `runModel`            | POST /v1/model/                        | `{job_id}`       |
+ * | `runReport`           | POST /v1/reporte/                     | `{job_id}`       |
  * | `getJob`              | GET  /v1/jobs/{id}/                    | `Job`            |
  * | `cancelJob`           | DELETE /v1/jobs/{id}/                  | `{job_id}`       |
  * | `getFigure`           | canal `api:file`                       | `{mime, base64}` |
@@ -47,6 +48,9 @@ import type {
   KeepXValues,
   ModelRequest,
   PaletteSpec,
+  RagChatRequest,
+  RagChatResponse,
+  ReportRequest,
   TargetSpec,
   TargetValues,
   UploadResponse,
@@ -317,6 +321,23 @@ export const api = {
     withApiError(await window.pyxAPI.api.post<JobAccepted>('/v1/model/', request)),
 
   /**
+   * Encola el reporte PDF de un análisis ya terminado (S16).
+   *
+   * El reporte es un job como los de análisis: responde `202 {job_id}` y su
+   * estado se consulta con `getJob`. El PDF se sirve después por
+   * `/v1/artefactos/{analysis_job_id}/reporte.pdf`.
+   *
+   * `include_llm_narrative` va apagado por defecto (S13): sin narrativa el
+   * PDF es determinista.
+   */
+  runReport: async (
+    request: ReportRequest,
+  ): Promise<ApiResponse<JobAccepted>> =>
+    withApiError(
+      await window.pyxAPI.api.post<JobAccepted>('/v1/reporte/', request),
+    ),
+
+  /**
    * Estado de un job: progreso, resultado y error (S23).
    *
    * El polling lo hace el renderer (≈700 ms): todo el tráfico va por el
@@ -353,12 +374,16 @@ export const api = {
   ): Promise<ApiResponse<FigurePayload>> =>
     withApiError(await window.pyxAPI.api.getFigure(jobId, name)),
 
-  /** Análisis preliminar con LLM sobre biomarcadores seleccionados */
-  runModelLLM: async (biomarkers: string[]) =>
+  /**
+   * Análisis preliminar con LLM sobre los resultados del análisis.
+   *
+   * El cuerpo es el del esquema del backend (`RagChatRequest`), que no
+   * acepta campos extra: la pregunta es obligatoria y `job_id`, `language`
+   * y `top_k` son opcionales.
+   */
+  runModelLLM: async (request: RagChatRequest) =>
     withApiError(
-      await window.pyxAPI.api.post<{ text: string }>('/v1/model_llm/', {
-        biomarkers,
-      }),
+      await window.pyxAPI.api.post<RagChatResponse>('/v1/model_llm/', request),
     ),
 };
 

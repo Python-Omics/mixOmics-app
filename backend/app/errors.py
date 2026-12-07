@@ -21,11 +21,11 @@ resuelven solos.
 
 Los avisos no son errores y no tienen estado HTTP. Usan códigos propios en
 :class:`WarningCode` y la clave ``ingest.warnings.<camelCaseDelCodigo>``.
-Viajan en dos lugares, con la misma forma (``code`` + ``message_key`` +
+Viajan en tres lugares, con la misma forma (``code`` + ``message_key`` +
 ``detail``): ``IngestResponse.warnings`` (lo que la ingesta detectó al leer
-un bloque) y ``ModelResult.warnings`` (las figuras que no se pudieron
-generar). El renderer los traduce con el ``message_key`` que acompaña a cada
-aviso.
+un bloque), ``ModelResult.warnings`` (las figuras que no se pudieron generar)
+y ``Job.warnings`` (los avisos del job de reporte). El renderer los traduce
+con el ``message_key`` que acompaña a cada aviso.
 """
 
 from enum import StrEnum
@@ -118,13 +118,15 @@ class WarningCode(StrEnum):
     """Códigos de avisos que no interrumpen el trabajo.
 
     A diferencia de :class:`ErrorCode`, estos avisos no tienen estado HTTP.
-    Aparecen en dos lugares, con la misma forma (``code`` + ``message_key`` +
+    Aparecen en tres lugares, con la misma forma (``code`` + ``message_key`` +
     ``detail``):
 
     * ``IngestResponse.warnings``: lo que la ingesta detectó al leer un
       bloque (columnas no numéricas, codificación reparada);
     * ``ModelResult.warnings``: lo que el análisis no pudo hacer sin tumbar
-      el job (una figura que no se pudo dibujar).
+      el job (una figura que no se pudo dibujar);
+    * ``Job.warnings``: lo que encontró el job de reporte (una figura que el
+      análisis declaró y que no está en disco).
 
     Cada uno lleva su ``message_key`` derivado con
     :func:`derive_warning_message_key` para que el renderer lo traduzca.
@@ -137,6 +139,9 @@ class WarningCode(StrEnum):
     # Figuras que no se pudieron generar (S1.2)
     W_FIGURE_RENDER_FAILED = "W_FIGURE_RENDER_FAILED"
     W_FIGURE_NO_SPACE = "W_FIGURE_NO_SPACE"
+
+    # Avisos del job de reporte (familia propia: "job.warnings")
+    W_REPORT_FIGURE_MISSING = "W_REPORT_FIGURE_MISSING"
 
 
 #: Estado HTTP de cada código, según la columna HTTP de §5.4.
@@ -208,6 +213,17 @@ CODIGOS_DE_AVISO_FIGURA: frozenset[str] = frozenset(
 )
 
 
+#: Avisos que nacen en el **job** de reporte, no en el resultado del análisis.
+#:
+#: Son un campo del job (``Job.warnings``), así que no pueden reusar el
+#: namespace de ``result.warnings``: la familia se decide por el código.
+CODIGOS_DE_AVISO_JOB: frozenset[str] = frozenset(
+    {
+        WarningCode.W_REPORT_FIGURE_MISSING.value,
+    }
+)
+
+
 def derive_warning_message_key(code: WarningCode | str) -> str:
     """Deriva la clave de i18n de un aviso.
 
@@ -223,11 +239,17 @@ def derive_warning_message_key(code: WarningCode | str) -> str:
       los muestra la pantalla de Resultados). Ejemplos:
       ``W_FIGURE_NO_SPACE`` → ``result.warnings.figureNoSpace``,
       ``W_FIGURE_RENDER_FAILED`` → ``result.warnings.figureRenderFailed``.
+    - Avisos del job de reporte → ``job.warnings.<camelCase>`` (nacen del job
+      que arma el PDF y los muestra quien lo pidió). Ejemplo:
+      ``W_REPORT_FIGURE_MISSING`` → ``job.warnings.reportFigureMissing``.
     """
     codigo = code.value if isinstance(code, WarningCode) else code
-    prefijo = (
-        "result.warnings" if codigo in CODIGOS_DE_AVISO_FIGURA else "ingest.warnings"
-    )
+    if codigo in CODIGOS_DE_AVISO_FIGURA:
+        prefijo = "result.warnings"
+    elif codigo in CODIGOS_DE_AVISO_JOB:
+        prefijo = "job.warnings"
+    else:
+        prefijo = "ingest.warnings"
     sufijo = codigo.removeprefix("W_")
     partes = [parte for parte in sufijo.lower().split("_") if parte]
     if not partes:

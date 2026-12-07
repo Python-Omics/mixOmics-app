@@ -12,6 +12,7 @@ import type {
   FileCallRecord,
   Job,
   JobError,
+  JobWarning,
   ModelResult,
   PaletteProvenance,
   PaletteSpec,
@@ -109,6 +110,20 @@ export type InstallApiMockOptions = {
    * `W_FIGURE_RENDER_FAILED`) para construir el caso que ve el usuario.
    */
   jobWarnings?: FigureWarning[];
+  /**
+   * Avisos del JOB (`job.warnings`).
+   *
+   * Los avisos del reporte: una figura que el análisis declaró y que ya
+   * no está en disco (`W_REPORT_FIGURE_MISSING`). Son del job, no del
+   * resultado, así que van aparte de `jobWarnings`.
+   */
+  reportWarnings?: JobWarning[];
+  /**
+   * Respuesta del canal `file:save` (exportar el reporte).
+   *
+   * Un test de cancelación pasa `{ok: false, canceled: true, ...}`.
+   */
+  saveReportResponse?: SaveFigureResult;
 };
 
 /**
@@ -119,6 +134,14 @@ export type InstallApiMockOptions = {
  */
 export const MOCK_DATASET_ID = 'ds_mock000001';
 export const MOCK_JOB_ID = 'job_mock000001';
+
+/**
+ * Job del reporte que sirve el mock.
+ *
+ * El reporte es un job de la misma cola que los análisis: tiene su propio
+ * identificador y su propio avance.
+ */
+export const MOCK_REPORT_JOB_ID = 'job_mockreporte1';
 
 /**
  * Registro de una respuesta que sirvió el mock.
@@ -141,6 +164,7 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
     'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGOQq4giCTGMahjVMHw1AABckfAByYZiHQAAAABJRU5ErkJggg==';
   const DATASET_ID = 'ds_mock000001';
   const JOB_ID = 'job_mock000001';
+  const REPORT_JOB_ID = 'job_mockreporte1';
 
   /**
    * Defaults del backend (`COLORES_BLOQUES` y `COLORES_CLASES`): Tab10.
@@ -194,6 +218,15 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
     'figures',
   ];
 
+  /**
+   * Etapas del job de reporte.
+   *
+   * El backend arma el PDF con las etapas del ANÁLISIS (`load` y
+   * `figures`): no hay una etapa nueva, y el renderer reusa las mismas
+   * etiquetas.
+   */
+  const DEFAULT_REPORT_STAGES: ProgressStage[] = ['load', 'figures'];
+
   /** Arma una respuesta OK con el cuerpo del backend. */
   function ok<T>(status: number, data: T): ApiResponse<T> {
     return { ok: true, status, data };
@@ -243,6 +276,16 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
     responses.push({ method, path, status: res.status, data: res.data });
   }
 
+  /**
+   * La respuesta del reporte se declara al instalar el mock.
+   *
+   * El contrato compartido la exige (la entrada `reporteAccepted`) y el
+   * flujo de análisis NO pide un reporte —el botón es del usuario—, así que
+   * el mock anuncia la ruta que sabe servir: es lo que el test de costura
+   * compara con el contrato.
+   */
+  registrar('POST', '/v1/reporte/', ok(202, { job_id: REPORT_JOB_ID }));
+
   const originalText = File.prototype.text;
   File.prototype.text = function () {
     w.__fileTextCalled = true;
@@ -259,6 +302,8 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
   let palette: PaletteSpec | null = null;
   /** Etapa del job en la que está el polling. */
   let poll = 0;
+  /** Etapa del job de REPORTE en la que está el polling. */
+  let pollReporte = 0;
   /** Si el job fue cancelado con `DELETE /v1/jobs/{id}/`. */
   let cancelled = false;
 
@@ -436,6 +481,7 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
         progress: null,
         result: null,
         error: null,
+        warnings: [],
       };
     }
     if (options.jobError) {
@@ -445,6 +491,7 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
         progress: null,
         result: null,
         error: options.jobError,
+        warnings: [],
       };
     }
 
@@ -460,6 +507,7 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
         progress: { stage, index: indice, total: etapas.length },
         result: null,
         error: null,
+        warnings: [],
       };
     }
 
@@ -469,6 +517,43 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
       progress: { stage: 'figures', index: etapas.length, total: etapas.length },
       result: buildResult(),
       error: null,
+      // Los avisos del ANÁLISIS viven en `result.warnings`: el job no
+      // lleva ninguno.
+      warnings: [],
+    };
+  }
+
+  /**
+   * Estado del job del REPORTE.
+   *
+   * El backend arma el PDF con las etapas del análisis (`load` y
+   * `figures`) y NO le pone resultado (S9): los avisos del reporte van en
+   * el campo del job, no en el del resultado.
+   */
+  function buildReporteJob(): Job {
+    const etapas = DEFAULT_REPORT_STAGES;
+    const indice = pollReporte;
+    pollReporte += 1;
+
+    if (indice < etapas.length) {
+      const stage = etapas[indice];
+      return {
+        job_id: REPORT_JOB_ID,
+        status: 'running',
+        progress: { stage, index: indice, total: etapas.length },
+        result: null,
+        error: null,
+        warnings: [],
+      };
+    }
+
+    return {
+      job_id: REPORT_JOB_ID,
+      status: 'completed',
+      progress: { stage: 'figures', index: etapas.length, total: etapas.length },
+      result: null,
+      error: null,
+      warnings: options.reportWarnings ?? [],
     };
   }
 
@@ -492,6 +577,10 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
         : { ok: false, status: 404, error: 'dataset no encontrado' };
     }
     if (JOB_PATH.test(path)) {
+      // El job del reporte tiene su propia forma (sin resultado).
+      if (path.includes(REPORT_JOB_ID)) {
+        return ok(200, buildReporteJob());
+      }
       return ok(200, buildJob());
     }
     return { ok: false, status: 0, error: 'no backend in test' };
@@ -564,6 +653,9 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
         return options.modelResponse;
       }
       return ok(202, { job_id: JOB_ID });
+    }
+    if (path === '/v1/reporte/') {
+      return ok(202, { job_id: REPORT_JOB_ID });
     }
     return { ok: false, status: 0, error: 'no backend in test' };
   }
@@ -671,8 +763,36 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
     // Exportación de figuras al disco. El payload crudo queda registrado
     // para que los tests asserten que el renderer no manda rutas.
     file: {
-      save: (jobId: string, name: string) => {
-        fileCalls.push({ channel: 'file:save', payload: { jobId, name } });
+      save: (jobId: string, name: string, kind?: string) => {
+        const esReporte = kind === 'reporte';
+        // El payload de una figura es el de siempre (job + nombre): el
+        // tipo solo aparece cuando NO es el default, para que la
+        // exportación de figuras no cambie.
+        const payload: Record<string, unknown> = { jobId, name };
+        if (esReporte) payload.kind = 'reporte';
+        fileCalls.push({ channel: 'file:save', payload });
+
+        if (esReporte) {
+          // El PDF lo baja el proceso main de
+          // `/v1/artefactos/{job}/{name}.pdf`. El mock lo registra como
+          // llamada y no como respuesta: el contrato compartido no
+          // modela las rutas binarias (tampoco la de las figuras).
+          calls.push({
+            method: 'GET',
+            path: `/v1/artefactos/${jobId}/${name}.pdf`,
+          });
+          return Promise.resolve(
+            options.saveReportResponse ?? {
+              ok: true,
+              canceled: false,
+              path: `/tmp/pythomics-mock/${name}.pdf`,
+              written: 1,
+              renamed: false,
+              bytes: 2048,
+            },
+          );
+        }
+
         return Promise.resolve(
           options.saveFigureResponse ?? {
             ok: true,

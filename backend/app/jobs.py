@@ -7,6 +7,7 @@ protocolo entre ambos vive en archivos dentro de
 * ``spec.json``: trabajo completo que se entrega al hijo por ``argv``;
 * ``progress.json``: etapa actual, reescrita de forma atómica;
 * ``result.json``: resultado serializable del análisis;
+* ``report.json``: metadatos del reporte (solo en los jobs de reporte);
 * ``error.json``: error estructurado si el trabajo falla;
 * ``worker.log``: salida estándar y de error del proceso hijo.
 
@@ -36,10 +37,12 @@ from app.schemas import (
     ApiError,
     Dataset,
     ErrorEnvelope,
+    FigureWarning,
     Job,
     ModelRequest,
     ModelResult,
     Progress,
+    ReportOutcome,
 )
 
 #: Formato estricto del identificador de un job.
@@ -60,6 +63,19 @@ PROGRESS_FILENAME = "progress.json"
 RESULT_FILENAME = "result.json"
 ERROR_FILENAME = "error.json"
 LOG_FILENAME = "worker.log"
+
+#: Metadatos del job de reporte (el PDF que produjo y sus avisos).
+REPORT_FILENAME = "report.json"
+
+#: Tipo de trabajo de un job.
+KIND_ANALYSIS = "analysis"
+KIND_REPORT = "report"
+
+#: Nombre del PDF del reporte: uno por job de análisis, y se reescribe.
+REPORTE_PDF_NAME = "reporte.pdf"
+
+#: Etapas de un job de reporte (cargar el resultado y armar el PDF).
+TOTAL_STAGES_REPORTE = 2
 
 
 def new_job_id() -> str:
@@ -154,6 +170,7 @@ class JobPaths:
     result: Path
     error: Path
     log: Path
+    report: Path
 
     @classmethod
     def for_job(cls, root: Path, job_id: str) -> "JobPaths":
@@ -166,6 +183,7 @@ class JobPaths:
             result=directory / RESULT_FILENAME,
             error=directory / ERROR_FILENAME,
             log=directory / LOG_FILENAME,
+            report=directory / REPORT_FILENAME,
         )
 
     @staticmethod
@@ -184,6 +202,7 @@ class _JobState:
     """Estado mutable de un job conocido por el gestor."""
 
     status: str
+    kind: str = KIND_ANALYSIS
     process: subprocess.Popen[bytes] | None = None
 
 
@@ -230,6 +249,7 @@ class JobManager:
             else None
         )
         spec = {
+            "kind": KIND_ANALYSIS,
             "job_id": job_id,
             "dataset_id": dataset.id,
             "blocks": [block.model_dump(mode="json") for block in dataset.blocks],
@@ -261,9 +281,86 @@ class JobManager:
         paths.log.touch(exist_ok=True)
 
         with self._lock:
-            self._states[job_id] = _JobState(status="queued")
+            self._states[job_id] = _JobState(status="queued", kind=KIND_ANALYSIS)
         self._queue.put(job_id)
         return job_id
+
+    def create_report(
+        self,
+        *,
+        analysis_job_id: str,
+        analysis_dir: Path,
+        language: str = "es",
+        include_llm_narrative: bool = False,
+        dataset_name: str | None = None,
+    ) -> str:
+        """Crea la especificación de un job de reporte y lo encola.
+
+        El PDF es **uno por análisis**: se escribe en el directorio del job de
+        análisis (``reporte.pdf``), así que regenerarlo reescribe el mismo
+        archivo en vez de acumular artefactos.
+
+        Devuelve:
+            El identificador del job de reporte recién creado.
+        """
+        job_id = new_job_id()
+        paths = JobPaths.for_job(self.root, job_id)
+        paths.directory.mkdir(parents=True, exist_ok=False)
+
+        analysis_dir = Path(analysis_dir)
+        artifact = analysis_dir / REPORTE_PDF_NAME
+        spec = {
+            "kind": KIND_REPORT,
+            "job_id": job_id,
+            "analysis_job_id": analysis_job_id,
+            "analysis_dir": str(analysis_dir),
+            "artifact": str(artifact),
+            "language": language,
+            "include_llm_narrative": include_llm_narrative,
+            "dataset_name": dataset_name,
+            "paths": {
+                "spec": str(paths.spec),
+                "progress": str(paths.progress),
+                "error": str(paths.error),
+                "log": str(paths.log),
+                "report": str(paths.report),
+            },
+        }
+
+        write_json_atomic(paths.spec, spec)
+        write_json_atomic(
+            paths.progress,
+            Progress(stage="queued", index=0, total=TOTAL_STAGES_REPORTE).model_dump(
+                mode="json"
+            ),
+        )
+        paths.log.touch(exist_ok=True)
+
+        with self._lock:
+            self._states[job_id] = _JobState(status="queued", kind=KIND_REPORT)
+        self._queue.put(job_id)
+        return job_id
+
+    def dataset_id(self, job_id: str) -> str | None:
+        """La receta del job, leída de su especificación.
+
+        El proceso hijo no alcanza el registro de recetas: el nombre real de
+        la receta lo resuelve quien encola el reporte.
+        """
+        try:
+            paths = JobPaths.for_job(self.root, job_id)
+        except PythomicsError:
+            return None
+
+        try:
+            payload = json.loads(_leer_texto(paths.spec))
+        except (OSError, ValueError):
+            return None
+
+        if not isinstance(payload, dict):
+            return None
+        valor = payload.get("dataset_id")
+        return str(valor) if valor else None
 
     def get(self, job_id: str) -> Job:
         """Devuelve el estado actual de un job.
@@ -280,7 +377,24 @@ class JobManager:
 
         with self._lock:
             state = self._states.get(job_id)
-            status = state.status if state is not None else self._infer_status(paths)
+            if state is None:
+                kind = self._kind_de(paths)
+                status = self._infer_status(paths, kind)
+            else:
+                kind = state.kind
+                status = state.status
+
+        if kind == KIND_REPORT:
+            # Un job de reporte no tiene resultado: `Job.result` es del
+            # análisis (S9). Sus avisos van en el campo del job.
+            return Job(
+                job_id=job_id,
+                status=status,
+                progress=self._read_progress(paths.progress),
+                result=None,
+                error=self._read_error(paths.error),
+                warnings=self._read_warnings(paths.report),
+            )
 
         return Job(
             job_id=job_id,
@@ -306,7 +420,8 @@ class JobManager:
         with self._lock:
             state = self._states.get(job_id)
             if state is None:
-                state = _JobState(status=self._infer_status(paths))
+                kind = self._kind_de(paths)
+                state = _JobState(status=self._infer_status(paths, kind), kind=kind)
                 self._states[job_id] = state
 
             if state.status in {"completed", "failed", "cancelled"}:
@@ -377,6 +492,7 @@ class JobManager:
             if state.status != "queued":
                 return
             state.status = "running"
+            kind = state.kind
 
         backend_dir = Path(__file__).resolve().parent.parent
         try:
@@ -425,7 +541,12 @@ class JobManager:
             if state.status == "cancelled":
                 return
 
-            if paths.result.is_file():
+            if kind == KIND_REPORT:
+                # El worker del reporte deja sus metadatos, no un resultado.
+                if paths.report.is_file():
+                    state.status = "completed"
+                    return
+            elif paths.result.is_file():
                 state.status = "completed"
                 return
 
@@ -446,9 +567,28 @@ class JobManager:
                 state.status = "failed"
 
     @staticmethod
-    def _infer_status(paths: JobPaths) -> str:
+    def _kind_de(paths: JobPaths) -> str:
+        """El tipo de trabajo de un job, leído de su especificación.
+
+        Las especificaciones viejas (las analyses anteriores a los jobs de
+        reporte) no traen el campo: son análisis.
+        """
+        try:
+            payload = json.loads(_leer_texto(paths.spec))
+        except (OSError, ValueError):
+            return KIND_ANALYSIS
+        if not isinstance(payload, dict):
+            return KIND_ANALYSIS
+        kind = payload.get("kind")
+        return str(kind) if kind else KIND_ANALYSIS
+
+    @staticmethod
+    def _infer_status(paths: JobPaths, kind: str = KIND_ANALYSIS) -> str:
         """Deduce el estado de un job que no está en memoria."""
-        if paths.result.is_file():
+        if kind == KIND_REPORT:
+            if paths.report.is_file():
+                return "completed"
+        elif paths.result.is_file():
             return "completed"
         if paths.error.is_file():
             return "failed"
@@ -495,3 +635,18 @@ class JobManager:
                 ErrorCode.E_UNEXPECTED,
                 detail={"file": path.name, "reason": str(exc)},
             ) from exc
+
+    @staticmethod
+    def _read_warnings(path: Path) -> list[FigureWarning]:
+        """Los avisos del job de reporte, si el worker dejó los metadatos."""
+        if not path.is_file():
+            return []
+        try:
+            payload = json.loads(_leer_texto(path))
+            outcome = ReportOutcome.model_validate(payload)
+        except (OSError, ValueError) as exc:
+            raise PythomicsError(
+                ErrorCode.E_UNEXPECTED,
+                detail={"file": path.name, "reason": str(exc)},
+            ) from exc
+        return list(outcome.warnings)

@@ -63,6 +63,8 @@ from app.schemas import (
     PaletteSpec,
     Progress,
     Provenance,
+    ReportJobSpec,
+    ReportOutcome,
     TargetSpec,
     VariableLoading,
     es_color_valido,
@@ -2373,6 +2375,104 @@ def run_job(spec: JobSpec) -> None:
     write_json_atomic(result_path, result.model_dump(mode="json"))
 
 
+def run_report_job(spec: ReportJobSpec) -> None:
+    """Genera el PDF del reporte de un análisis ya terminado.
+
+    El motor (``app.report``) no necesita el stack RAG: la única parte que
+    lo usa es la narrativa del LLM, y solo si el usuario la pidió.
+    """
+    from app.report import generar_reporte
+    from app.report.figuras import figuras_del_job
+
+    progress_path = Path(spec.paths.progress)
+    analysis_dir = Path(spec.analysis_dir)
+    artifact = Path(spec.artifact)
+
+    _write_progress(progress_path, "load")
+    result_path = analysis_dir / "result.json"
+    if not result_path.is_file():
+        raise PythomicsError(
+            ErrorCode.E_JOB_RESULT_NOT_FOUND,
+            detail={"job_id": spec.analysis_job_id},
+        )
+    resultado = json.loads(result_path.read_text(encoding="utf-8"))
+
+    figuras = figuras_del_job(resultado.get("figures"), analysis_dir)
+    avisos = _avisos_de_figuras(resultado, analysis_dir)
+
+    narrativa = None
+    if spec.include_llm_narrative:
+        narrativa = _narrativa_del_llm(spec.analysis_job_id, spec.language)
+
+    _write_progress(progress_path, "figures")
+    meta = generar_reporte(
+        resultado=resultado,
+        destino=artifact,
+        idioma=spec.language,
+        figuras=figuras,
+        narrativa=narrativa,
+        nombre_dataset=spec.dataset_name,
+    )
+
+    write_json_atomic(
+        Path(spec.paths.report),
+        ReportOutcome(
+            analysis_job_id=spec.analysis_job_id,
+            artifact=str(artifact),
+            pages=int(meta.get("paginas") or 0),
+            figures_included=int(meta.get("figuras_incluidas") or 0),
+            warnings=avisos,
+        ).model_dump(mode="json"),
+    )
+
+
+def _avisos_de_figuras(resultado: dict, directorio: Path) -> list[FigureWarning]:
+    """Las figuras que el análisis declaró y que no están en disco.
+
+    Es el único aviso del reporte (L11): la figura ausente es un hecho
+    nuevo (el archivo desapareció o el disco se llenó). Una figura que el
+    modelo nunca dibuja no es una ausencia, y una que falló al dibujarse ya
+    la avisó el job del análisis.
+    """
+    avisos: list[FigureWarning] = []
+
+    for figura in resultado.get("figures") or []:
+        if not isinstance(figura, dict):
+            continue
+        ruta = figura.get("path")
+        if not ruta:
+            continue
+        if (directorio / str(ruta)).is_file():
+            continue
+        avisos.append(
+            FigureWarning(
+                code=WarningCode.W_REPORT_FIGURE_MISSING.value,
+                message_key=derive_warning_message_key(
+                    WarningCode.W_REPORT_FIGURE_MISSING
+                ),
+                detail={"figure": str(figura.get("name") or ruta)},
+            )
+        )
+
+    return avisos
+
+
+def _narrativa_del_llm(job_id: str, idioma: str) -> str:
+    """La narrativa interpretativa del LLM, si el stack RAG está disponible.
+
+    El prompt vive en ``app.rag.report``: se reutiliza en vez de duplicarlo.
+    """
+    try:
+        from app.rag.report import _build_narrative
+    except ModuleNotFoundError as exc:
+        raise PythomicsError(
+            ErrorCode.E_RAG_LLM_UNAVAILABLE,
+            detail={"reason": str(exc)},
+        ) from exc
+
+    return _build_narrative(job_id, idioma)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Punto de entrada del proceso hijo."""
     argumentos = list(sys.argv[1:] if argv is None else argv)
@@ -2382,15 +2482,20 @@ def main(argv: list[str] | None = None) -> int:
 
     spec_path = Path(argumentos[0])
     try:
-        spec = JobSpec.model_validate_json(
-            spec_path.read_text(encoding="utf-8")
-        )
+        payload = json.loads(spec_path.read_text(encoding="utf-8"))
+        if isinstance(payload, dict) and payload.get("kind") == "report":
+            spec: JobSpec | ReportJobSpec = ReportJobSpec.model_validate(payload)
+        else:
+            spec = JobSpec.model_validate(payload)
     except (OSError, ValueError) as exc:
         print(f"No se pudo leer la especificación: {exc}", file=sys.stderr)
         return 2
 
     try:
-        run_job(spec)
+        if isinstance(spec, ReportJobSpec):
+            run_report_job(spec)
+        else:
+            run_job(spec)
     except PythomicsError as exc:
         try:
             write_error(Path(spec.paths.error), exc.to_api_error())
@@ -2400,7 +2505,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     except Exception as exc:
         error = PythomicsError(
-            ErrorCode.E_ANALYSIS_FAILED,
+            ErrorCode.E_REPORT_GENERATION_FAILED
+            if isinstance(spec, ReportJobSpec)
+            else ErrorCode.E_ANALYSIS_FAILED,
             detail={"reason": type(exc).__name__, "message": str(exc)},
         )
         try:

@@ -74,7 +74,6 @@ from app.schemas import (
     RagIndexResponse,
     RagSource,
     ReportRequest,
-    ReportResponse,
     TargetSpec,
     TargetValues,
     es_color_valido,
@@ -87,6 +86,19 @@ def _requerir_rag(endpoint: str) -> None:
     if _rag is None:
         raise PythomicsError(
             ErrorCode.E_NOT_IMPLEMENTED,
+            detail={"endpoint": endpoint, "reason": "rag_dependencies_missing"},
+        )
+
+
+def _requerir_rag_narrativa(endpoint: str) -> None:
+    """La narrativa del LLM necesita el stack RAG; el PDF determinista no.
+
+    El error es el del LLM no disponible (503), no un 501 genérico: la
+    parte determinista del reporte se puede generar igual.
+    """
+    if _rag is None:
+        raise PythomicsError(
+            ErrorCode.E_RAG_LLM_UNAVAILABLE,
             detail={"endpoint": endpoint, "reason": "rag_dependencies_missing"},
         )
 
@@ -896,6 +908,35 @@ def obtener_figura(request: Request, job_id: str, name: str) -> FileResponse:
     traversal haga salir la lectura del directorio del job.
     """
     manager: JobManager = request.app.state.JOB_MANAGER
+    resuelto = _resolver_artefacto(manager, job_id, name, ".png")
+    return FileResponse(resuelto, media_type="image/png")
+
+
+@app.get("/v1/artefactos/{job_id}/{name}.pdf")
+def obtener_artefacto(request: Request, job_id: str, name: str) -> FileResponse:
+    """Sirve un artefacto PDF de un job (el reporte).
+
+    La ruta es **aditiva**: la de las figuras queda intacta. Las dos usan el
+    mismo resolvedor, con la misma contención anti-traversal.
+    """
+    manager: JobManager = request.app.state.JOB_MANAGER
+    resuelto = _resolver_artefacto(manager, job_id, name, ".pdf")
+    return FileResponse(resuelto, media_type="application/pdf")
+
+
+def _resolver_artefacto(
+    manager: JobManager,
+    job_id: str,
+    name: str,
+    extension: str,
+) -> Path:
+    """Resuelve un archivo del directorio de un job, sin salir de él.
+
+    Es el resolvedor compartido por las dos rutas de artefactos (las figuras
+    PNG y el PDF del reporte). La contención se comprueba por partida doble:
+    el nombre tiene que ser un nombre de archivo (nada de rutas) y el
+    archivo resuelto tiene que estar dentro del directorio del job.
+    """
     paths = JobPaths.for_job(manager.root, job_id)
 
     if (
@@ -909,7 +950,7 @@ def obtener_figura(request: Request, job_id: str, name: str) -> FileResponse:
             detail={"job_id": job_id, "name": name},
         )
 
-    candidato = paths.directory / f"{name}.png"
+    candidato = paths.directory / f"{name}{extension}"
     try:
         raiz = manager.root.resolve()
         base = paths.directory.resolve()
@@ -930,7 +971,7 @@ def obtener_figura(request: Request, job_id: str, name: str) -> FileResponse:
             detail={"job_id": job_id, "name": name},
         )
 
-    return FileResponse(resuelto, media_type="image/png")
+    return resuelto
 
 
 @app.post(
@@ -1010,17 +1051,28 @@ def chat_rag(request: Request, payload: RagChatRequest) -> RagChatResponse:
 
 @app.post(
     "/v1/reporte/",
-    response_model=ReportResponse,
-    status_code=status.HTTP_201_CREATED,
+    response_model=JobAccepted,
+    status_code=status.HTTP_202_ACCEPTED,
 )
-def crear_reporte(request: Request, payload: ReportRequest) -> ReportResponse:
-    """Genera un reporte PDF local para un job completado.
+def crear_reporte(request: Request, payload: ReportRequest) -> JobAccepted:
+    """Encola el reporte PDF de un job de análisis ya terminado.
 
-    La narrativa interpretativa usa RAG + LLM local; la parte determinista
-    (provenance, biomarcadores) se escribe directamente desde el resultado.
+    El reporte es un **job**: se genera en el proceso hijo, en la misma cola
+    que los análisis. El PDF es uno por análisis (``reporte.pdf`` en el
+    directorio del job de análisis), así que regenerarlo reescribe el mismo
+    archivo.
+
+    La parte determinista no necesita el stack RAG: solo la narrativa del
+    LLM lo pide, y si se pide sin stack, el error es el del LLM no
+    disponible.
     """
-    _requerir_rag("/v1/reporte/")
     manager: JobManager = request.app.state.JOB_MANAGER
+
+    if payload.include_llm_narrative:
+        # El guard va antes que la búsqueda del job: si la narrativa no se
+        # puede dar, el usuario lo sabe ya, sin esperar por el job.
+        _requerir_rag_narrativa("/v1/reporte/")
+
     job = manager.get(payload.job_id)
     if job.status != "completed" or job.result is None:
         raise PythomicsError(
@@ -1028,24 +1080,35 @@ def crear_reporte(request: Request, payload: ReportRequest) -> ReportResponse:
             detail={"job_id": payload.job_id, "status": job.status},
         )
 
-    try:
-        out = _rag.generate_job_report(
-            payload.job_id,
-            language=payload.language,
-            include_llm_narrative=payload.include_llm_narrative,
-        )
-    except FileNotFoundError as exc:
-        raise PythomicsError(
-            ErrorCode.E_JOB_RESULT_NOT_FOUND,
-            detail={"job_id": payload.job_id, "reason": str(exc)},
-        ) from exc
-    except Exception as exc:
-        raise PythomicsError(
-            ErrorCode.E_REPORT_GENERATION_FAILED,
-            detail={"job_id": payload.job_id, "reason": str(exc)},
-        ) from exc
+    store: DatasetStore = request.app.state.DATASET_STORE
+    nombre = _nombre_de_la_receta(store, manager.dataset_id(payload.job_id))
 
-    return ReportResponse(**out)
+    job_id = manager.create_report(
+        analysis_job_id=payload.job_id,
+        analysis_dir=manager.root / payload.job_id,
+        language=payload.language,
+        include_llm_narrative=payload.include_llm_narrative,
+        dataset_name=nombre,
+    )
+    return JobAccepted(job_id=job_id)
+
+
+def _nombre_de_la_receta(store: DatasetStore, dataset_id: str | None) -> str:
+    """El nombre real de la receta del análisis, si todavía existe.
+
+    Lo resuelve el proceso de la API: el hijo no alcanza el registro de
+    recetas. La receta no tiene campo de nombre, así que lo que se puede
+    resolver es su identificador.
+    """
+    if not dataset_id:
+        return ""
+
+    try:
+        receta = store.get(dataset_id)
+    except PythomicsError:
+        return ""
+
+    return receta.id
 
 
 @app.post(

@@ -210,19 +210,26 @@ function rutaLibre(ruta) {
 }
 
 /**
- * Baja los bytes de una figura del backend, con el token compartido.
+ * Baja los bytes de un artefacto del backend, con el token compartido.
  *
  * Los bytes los baja el proceso main: no se reenvía base64 del renderer
  * al main y al revés (un circos son ~2 MB, y son dos viajes por IPC).
  *
+ * `kind` decide la RUTA: las figuras van a `/v1/files/{job}/{name}.png` y
+ * el reporte a `/v1/artefactos/{job}/{name}.pdf`. La extensión del
+ * archivo GUARDADO no sale de acá: sale del `content-type` de la respuesta.
+ *
  * @param {string} jobId
  * @param {string} name
+ * @param {'figura'|'reporte'} [kind]
  * @returns {Promise<{buffer: Buffer, contentType: string}>}
  */
-async function bajarFigura(jobId, name) {
+async function bajarArtefacto(jobId, name, kind = 'figura') {
+  const esReporte = kind === 'reporte';
   const url =
-    `${BACKEND_URL}/v1/files/` +
-    `${encodeURIComponent(jobId)}/${encodeURIComponent(name)}.png`;
+    `${BACKEND_URL}${esReporte ? '/v1/artefactos/' : '/v1/files/'}` +
+    `${encodeURIComponent(jobId)}/${encodeURIComponent(name)}.` +
+    `${esReporte ? 'pdf' : 'png'}`;
   const res = await fetch(url, {
     headers: { 'X-Pythomics-Token': API_TOKEN },
   });
@@ -1448,8 +1455,9 @@ function setupIpc() {
   /**
    * Exporta UNA figura.
    *
-   * Payload: `{jobId, name}` — el nombre va SIN extensión (la extensión
-   * sale del `content-type` de la respuesta).
+   * Payload: `{jobId, name, kind}` — el nombre va SIN extensión (la
+   * extensión sale del `content-type` de la respuesta) y `kind` dice qué
+   * artefacto es (`figura`, lo de siempre, o `reporte`).
    *
    * Respuesta:
    *   - `canceled: true` → el usuario cerró el diálogo (NO es un error).
@@ -1460,6 +1468,11 @@ function setupIpc() {
   ipcMain.handle('file:save', async (_event, payload) => {
     const jobId = (payload && payload.jobId) || '';
     const name = (payload && payload.name) || '';
+    // El tipo de artefacto: `figura` (lo de siempre) o `reporte`. Lo
+    // decide el renderer; la URL la arma ESTE proceso, y el renderer
+    // nunca manda rutas.
+    const kind = payload && payload.kind === 'reporte' ? 'reporte' : 'figura';
+    const esReporte = kind === 'reporte';
 
     const cancelado = {
       ok: false,
@@ -1483,14 +1496,14 @@ function setupIpc() {
       return fallo('identificador de job o nombre de figura inválido');
     }
 
-    let figura;
+    let artefacto;
     try {
-      figura = await bajarFigura(jobId, name);
+      artefacto = await bajarArtefacto(jobId, name, kind);
     } catch (err) {
       return fallo(err.message);
     }
 
-    const extension = extensionDesdeMime(figura.contentType);
+    const extension = extensionDesdeMime(artefacto.contentType);
     const nombreArchivo = `${name}.${extension}`;
 
     // Costura de prueba: no hay usuario frente al diálogo, así que acá sí rige
@@ -1507,7 +1520,7 @@ function setupIpc() {
       renombrada = libre.renombrada;
     } else {
       const eleccion = await dialog.showSaveDialog(mainWindow, {
-        title: 'Exportar la figura',
+        title: esReporte ? 'Guardar el reporte PDF' : 'Exportar la figura',
         defaultPath: nombreArchivo,
         filters: [filtroDesdeExtension(extension)],
       });
@@ -1529,7 +1542,7 @@ function setupIpc() {
 
     try {
       fs.mkdirSync(path.dirname(destino), { recursive: true });
-      fs.writeFileSync(destino, figura.buffer);
+      fs.writeFileSync(destino, artefacto.buffer);
     } catch (err) {
       return fallo(err.message);
     }
@@ -1542,7 +1555,7 @@ function setupIpc() {
       path: destino,
       written: 1,
       renamed: renombrada,
-      bytes: figura.buffer.length,
+      bytes: artefacto.buffer.length,
     };
   });
 
@@ -1614,7 +1627,7 @@ function setupIpc() {
 
     for (const nombre of nombres) {
       try {
-        const figura = await bajarFigura(jobId, nombre);
+        const figura = await bajarArtefacto(jobId, nombre);
         const extension = extensionDesdeMime(figura.contentType);
         const libre = rutaLibre(
           path.join(destino, `${nombre}.${extension}`),

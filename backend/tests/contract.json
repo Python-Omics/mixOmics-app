@@ -17,6 +17,10 @@
     "$seed": {
       "tipo": "integer",
       "descripcion": "Semilla aleatoria del analisis (RB-6). El renderer la genera una vez por proyecto."
+    },
+    "$analysis_job_id": {
+      "tipo": "string",
+      "descripcion": "Identificador de un job de analisis ya terminado, al que se le pide el reporte."
     }
   },
   "requests": [
@@ -139,6 +143,26 @@
           "nutrimouse_lipid.csv": [10, 10]
         }
       }
+    },
+    {
+      "name": "runReport",
+      "descripcion": "Encola el reporte PDF de un analisis ya terminado. La parte determinista no necesita el stack RAG; la narrativa del LLM es opcional y va apagada por defecto (S13).",
+      "method": "POST",
+      "path": "/v1/reporte/",
+      "status": 202,
+      "body": {
+        "job_id": "$analysis_job_id",
+        "language": "es",
+        "include_llm_narrative": false
+      }
+    },
+    {
+      "name": "getReportArtifact",
+      "descripcion": "Descarga el PDF del reporte de un analisis. No responde JSON: devuelve el archivo con 'application/pdf'. El nombre va sin extension (la URL la pone la ruta).",
+      "method": "GET",
+      "path": "/v1/artefactos/{analysis_job_id}/reporte.pdf",
+      "status": 200,
+      "body": {}
     }
   ],
   "responses": {
@@ -216,6 +240,11 @@
     "jobAccepted": {
       "descripcion": "Job aceptado (POST /v1/model/).",
       "match": [{ "method": "POST", "path": "/v1/model/" }],
+      "fields": [{ "path": "job_id", "kind": "string" }]
+    },
+    "reporteAccepted": {
+      "descripcion": "Reporte aceptado (POST /v1/reporte/). Es un job como los de analisis: el PDF lo arma el proceso hijo.",
+      "match": [{ "method": "POST", "path": "/v1/reporte/" }],
       "fields": [{ "path": "job_id", "kind": "string" }]
     },
     "jobEnCurso": {
@@ -309,6 +338,14 @@
         },
         { "path": "result.warnings[].message_key", "kind": "string" },
         { "path": "result.warnings[].detail", "kind": "object" },
+        { "path": "warnings", "kind": "array" },
+        {
+          "path": "warnings[].code",
+          "kind": "enum",
+          "values": ["W_REPORT_FIGURE_MISSING"]
+        },
+        { "path": "warnings[].message_key", "kind": "string" },
+        { "path": "warnings[].detail", "kind": "object" },
         { "path": "result.provenance", "kind": "object" },
         { "path": "result.provenance.pythomics_version", "kind": "string" },
         { "path": "result.provenance.seed", "kind": "integer" },

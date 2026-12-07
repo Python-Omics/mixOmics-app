@@ -1,0 +1,150 @@
+"""Catálogo de rótulos del reporte PDF (S5).
+
+Un solo lugar con los textos del documento, en las dos variantes del
+idioma. La nomenclatura publicada (PCA, DIABLO, keepX, BER, EVR) NO se
+traduce (RNF-U-3): son valores que vienen del análisis, no rótulos.
+"""
+
+from __future__ import annotations
+
+#: Idiomas con rótulos.
+IDIOMAS = ("es", "en")
+
+#: Rótulos del documento: clave -> {idioma: texto}.
+ETIQUETAS: dict[str, dict[str, str]] = {
+    # --- Portada ---
+    "titulo": {
+        "es": "Reporte de análisis multi-ómico",
+        "en": "Multi-omics analysis report",
+    },
+    "subtitulo": {
+        "es": "Análisis local: los datos no salen de este equipo",
+        "en": "Local analysis: no data leaves this machine",
+    },
+    "portada_dataset": {"es": "Dataset", "en": "Dataset"},
+    "portada_bloque": {"es": "1 bloque de datos", "en": "1 data block"},
+    "portada_bloques": {"es": "{n} bloques de datos", "en": "{n} data blocks"},
+    "portada_modelo": {"es": "Tipo de análisis", "en": "Analysis type"},
+    "portada_fecha": {"es": "Fecha del análisis", "en": "Analysis date"},
+    "portada_version": {"es": "Versión de Pythomics", "en": "Pythomics version"},
+    # --- Secciones ---
+    "seccion_resumen": {"es": "Resumen del pipeline", "en": "Pipeline summary"},
+    "seccion_biomarcadores": {"es": "Biomarcadores", "en": "Biomarkers"},
+    "seccion_interpretacion": {"es": "Interpretación", "en": "Interpretation"},
+    "seccion_trazabilidad": {"es": "Trazabilidad", "en": "Traceability"},
+    # --- Resumen del pipeline ---
+    "rotulo_bloques": {"es": "Bloques", "en": "Blocks"},
+    "rotulo_muestras": {"es": "Muestras", "en": "Samples"},
+    "rotulo_variables": {"es": "Variables", "en": "Variables"},
+    "rotulo_tamanos": {
+        "es": "Tamaños de bloque (muestras × variables)",
+        "en": "Block sizes (samples × variables)",
+    },
+    "rotulo_preprocesamiento": {"es": "Preprocesamiento", "en": "Preprocessing"},
+    "rotulo_varianza": {
+        "es": "Varianza explicada (EVR)",
+        "en": "Explained variance (EVR)",
+    },
+    "rotulo_componentes": {"es": "Componentes", "en": "Components"},
+    "rotulo_correlacion": {
+        "es": "Correlación máxima entre bloques",
+        "en": "Maximum correlation between blocks",
+    },
+    # --- Tabla de biomarcadores ---
+    "col_bloque": {"es": "Bloque", "en": "Block"},
+    "col_componente": {"es": "Componente", "en": "Component"},
+    "col_variable": {"es": "Variable", "en": "Variable"},
+    "col_loading": {"es": "Loading", "en": "Loading"},
+    "col_estabilidad": {"es": "Estabilidad", "en": "Stability"},
+    "biomarcadores_vacios": {
+        "es": "El modelo no seleccionó biomarcadores.",
+        "en": "The model selected no biomarkers.",
+    },
+    "biomarcadores_truncados": {
+        "es": "Se muestran los {mostrados} biomarcadores de mayor peso de {total}.",
+        "en": "Showing the {mostrados} highest-weight biomarkers of {total}.",
+    },
+    "biomarcadores_corte": {
+        "es": "Se muestran {mostrados} de {total} biomarcadores: los {por_bloque} "
+        "de mayor peso absoluto de cada bloque.",
+        "en": "Showing {mostrados} of {total} biomarkers: the {por_bloque} with the "
+        "largest absolute weight in each block.",
+    },
+    # --- Interpretación ---
+    "interpretacion_1": {
+        "es": "El análisis {modelo} ajustó {componentes} componentes sobre "
+        "{bloques} bloques ({muestras} muestras, {variables} variables).",
+        "en": "The {modelo} analysis fitted {componentes} components on "
+        "{bloques} blocks ({muestras} samples, {variables} variables).",
+    },
+    "interpretacion_2": {
+        "es": "La varianza explicada (EVR) del primer componente es {varianza}.",
+        "en": "The explained variance (EVR) of the first component is {varianza}.",
+    },
+    "interpretacion_3": {
+        "es": "El modelo seleccionó {biomarcadores} biomarcadores.",
+        "en": "The model selected {biomarcadores} biomarkers.",
+    },
+    "interpretacion_4": {
+        "es": "Los de mayor peso absoluto son {top}.",
+        "en": "The largest absolute weights are {top}.",
+    },
+    "interpretacion_5": {
+        "es": "La correlación máxima entre bloques es {correlacion}.",
+        "en": "The maximum correlation between blocks is {correlacion}.",
+    },
+    "interpretacion_6": {
+        "es": "Este reporte no incluye narrativa de un modelo de lenguaje: "
+        "todas las cifras son deterministas y se reproducen con la misma "
+        "semilla.",
+        "en": "This report includes no language-model narrative: every number "
+        "is deterministic and reproduces with the same seed.",
+    },
+    # --- Trazabilidad ---
+    "rotulo_semilla": {"es": "Semilla", "en": "Seed"},
+    "rotulo_versiones": {"es": "Versiones", "en": "Versions"},
+    "rotulo_parametros": {"es": "Parámetros efectivos", "en": "Effective parameters"},
+    "rotulo_archivos": {
+        "es": "Huellas SHA-256 de los archivos de datos",
+        "en": "SHA-256 fingerprints of the data files",
+    },
+    "rotulo_dpi": {"es": "Resolución de las figuras", "en": "Figure resolution"},
+    "rotulo_paleta": {"es": "Paleta", "en": "Palette"},
+    "rotulo_fecha": {"es": "Generado", "en": "Generated"},
+    # --- Figuras ---
+    "figura_pca": {"es": "Sample plot (PCA)", "en": "Sample plot (PCA)"},
+    "figura_biomarkers": {
+        "es": "Loading plot",
+        "en": "Loading plot",
+    },
+    "figura_circos": {"es": "Círculo de correlaciones", "en": "Correlation circle"},
+    "figura_heatmap": {
+        "es": "CIM (mapa de calor clusterizado)",
+        "en": "CIM (clustered heatmap)",
+    },
+    "figura_network": {"es": "Red de relevancia", "en": "Relevance network"},
+    "figuras_vacias": {
+        "es": "No hay figuras para incluir en este reporte.",
+        "en": "No figures to include in this report.",
+    },
+    "figura_ausente": {
+        "es": "{figura} no disponible para este análisis.",
+        "en": "{figura} not available for this analysis.",
+    },
+    "figuras_truncadas": {
+        "es": "{rotulo}: {mostradas} de {bloques} bloques.",
+        "en": "{rotulo}: {mostradas} of {bloques} blocks.",
+    },
+    # --- Varios ---
+    "pie_pagina": {"es": "pág", "en": "page"},
+    "sin_dato": {"es": "sin dato", "en": "no data"},
+    "lista_vacia": {"es": "vacío", "en": "empty"},
+    "booleano_si": {"es": "sí", "en": "yes"},
+    "booleano_no": {"es": "no", "en": "no"},
+}
+
+
+def etiqueta(clave: str, idioma: str = "es") -> str:
+    """Devuelve el rótulo de `clave` en `idioma` (español si no se conoce)."""
+    fila = ETIQUETAS[clave]
+    return fila.get(idioma, fila["es"])

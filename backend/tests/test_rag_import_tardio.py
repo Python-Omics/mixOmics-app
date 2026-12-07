@@ -220,7 +220,6 @@ def test_todo_handler_de_rag_llama_al_guard_antes_de_usarlo() -> None:
     [
         ("/v1/rag/index", {"include_jobs": False}),
         ("/v1/rag/chat", {"question": "¿Cómo leo el loading plot?"}),
-        ("/v1/reporte/", {"job_id": "job_000000000000"}),
         ("/v1/model_llm/", {"question": "¿Cómo leo el loading plot?"}),
     ],
 )
@@ -242,8 +241,8 @@ def test_sin_rag_instalado_los_endpoints_responden_501(
     assert error["detail"]["endpoint"] == ruta
 
 
-def test_el_guard_no_inventa_un_estado_404_en_reporte(client: Any) -> None:
-    """El guard va antes de la búsqueda del job: un job inexistente da 501, no 404."""
+def test_el_reporte_no_exige_el_stack_rag_sin_la_narrativa(client: Any) -> None:
+    """S4: sin las deps opcionales, el PDF determinista se puede pedir igual."""
     monkeypatch = pytest.MonkeyPatch()
     monkeypatch.setattr(api_mod, "_rag", None)
     try:
@@ -254,8 +253,30 @@ def test_el_guard_no_inventa_un_estado_404_en_reporte(client: Any) -> None:
     finally:
         monkeypatch.undo()
 
-    assert respuesta.status_code == 501, respuesta.text
-    assert respuesta.json()["error"]["code"] == "E_NOT_IMPLEMENTED"
+    assert respuesta.status_code == 404, respuesta.text
+    assert respuesta.json()["error"]["code"] == "E_JOB_NOT_FOUND"
+
+
+def test_la_narrativa_del_reporte_exige_el_stack_rag(client: Any) -> None:
+    """Pedida la narrativa sin las deps, el error es el del LLM, no el del job."""
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(api_mod, "_rag", None)
+    try:
+        respuesta = client.post(
+            "/v1/reporte/",
+            json={
+                "job_id": "job_000000000000",
+                "language": "es",
+                "include_llm_narrative": True,
+            },
+        )
+    finally:
+        monkeypatch.undo()
+
+    assert respuesta.status_code == 503, respuesta.text
+    error = respuesta.json()["error"]
+    assert error["code"] == "E_RAG_LLM_UNAVAILABLE"
+    assert error["message_key"] == "errors.ragLlmUnavailable"
 
 
 def test_con_rag_disponible_los_endpoints_sigan_sin_501(client: Any) -> None:

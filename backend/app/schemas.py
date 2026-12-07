@@ -1109,6 +1109,15 @@ class Job(BaseModel):
         default=None,
         description="Error estructurado, si el job falló.",
     )
+    warnings: list[FigureWarning] = Field(
+        default_factory=list,
+        description=(
+            "Avisos no bloqueantes del job. En un job de reporte son los "
+            "hechos que el reporte encontró (una figura que el análisis "
+            "declaró y que no está en disco). En un job de análisis la lista "
+            "va vacía: sus avisos viven en 'result.warnings'."
+        ),
+    )
 
 
 class JobAccepted(BaseModel):
@@ -1151,6 +1160,7 @@ class JobSpec(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    kind: Literal["analysis"] = "analysis"
     job_id: str
     dataset_id: str
     blocks: list[BlockRef]
@@ -1158,6 +1168,34 @@ class JobSpec(BaseModel):
     target: TargetSpec | None = None
     model: JobModelSpec
     paths: JobPathsSpec
+
+
+class ReportJobPathsSpec(BaseModel):
+    """Rutas del protocolo de archivos de un job de reporte."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    spec: str
+    progress: str
+    error: str
+    log: str
+    report: str
+
+
+class ReportJobSpec(BaseModel):
+    """Especificación de un job de reporte: el PDF de un análisis terminado."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["report"] = "report"
+    job_id: str
+    analysis_job_id: str
+    analysis_dir: str
+    artifact: str
+    language: Literal["es", "en"] = "es"
+    include_llm_narrative: bool = False
+    dataset_name: str | None = None
+    paths: ReportJobPathsSpec
 
 # ------------------------------------------------------------------------------
 # RAG: preguntas sobre resultados/interpretación y generación de reportes
@@ -1247,8 +1285,41 @@ class ReportRequest(BaseModel):
         description="Idioma preferido del reporte.",
     )
     include_llm_narrative: bool = Field(
-        default=True,
-        description="Si incluye narrativa interpretativa generada con RAG+LLM.",
+        default=False,
+        description=(
+            "Si incluye narrativa interpretativa generada con RAG+LLM. "
+            "Por defecto no: sin narrativa el PDF es determinista (S13)."
+        ),
+    )
+
+
+class ReportOutcome(BaseModel):
+    """Metadatos del reporte generado: los deja el worker del job de reporte."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    analysis_job_id: str = Field(
+        ...,
+        description="Job de análisis al que corresponde el reporte.",
+    )
+    artifact: str = Field(
+        ...,
+        description="Ruta del PDF generado.",
+    )
+    pages: int | None = Field(
+        default=None,
+        description="Cantidad de páginas del PDF, si se pudo medir.",
+    )
+    figures_included: int = Field(
+        default=0,
+        description="Cuántas figuras quedaron embebidas en el PDF.",
+    )
+    warnings: list[FigureWarning] = Field(
+        default_factory=list,
+        description=(
+            "Avisos del reporte: las figuras que el análisis declaró y que "
+            "no están en disco (L11)."
+        ),
     )
 
 

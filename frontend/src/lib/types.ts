@@ -421,6 +421,23 @@ export type FigureWarning = {
 };
 
 /**
+ * Aviso del JOB (no del resultado del análisis).
+ *
+ * Tiene la **misma forma** que `FigureWarning` a propósito, pero su familia
+ * de claves es `job.warnings.*`: el aviso vive en el job (el del reporte),
+ * no en el resultado del análisis. Son dos familias y el renderer las
+ * resuelve con dos whitelists separadas.
+ */
+export type JobWarning = {
+  /** Código canónico del aviso (`W_*`). */
+  code: string;
+  /** Clave de i18n que el renderer resuelve (`job.warnings.*`). */
+  message_key: string;
+  /** Detalle estructurado: el nombre interno de la figura. */
+  detail?: { figure?: string };
+};
+
+/**
  * Resultado del análisis, con whitelist de serialización.
  *
  * `biomarkers` es una lista PLATA de biomarcadores (no un diccionario por
@@ -461,6 +478,18 @@ export type Job = {
   progress: Progress | null;
   result: ModelResult | null;
   error: JobError | null;
+  /**
+   * Avisos del job.
+   *
+   * En un job de análisis la lista va vacía: los avisos del análisis viven
+   * en `result.warnings`. En un job de REPORTE son los hechos que el
+   * reporte encontró (una figura que el análisis declaró y que ya no está
+   * en disco).
+   *
+   * Es OPCIONAL a propósito: un job de una versión anterior no trae el
+   * campo, así que el renderer lo trata como lista vacía.
+   */
+  warnings?: JobWarning[];
 };
 
 /** Identificador de un job aceptado por la API (`202 {job_id}`). */
@@ -490,6 +519,55 @@ export type ModelRequest = {
 };
 
 /**
+ * Solicitud de generación del reporte PDF (`POST /v1/reporte/`).
+ *
+ * El reporte es un job como los de análisis: responde `202 {job_id}` y su
+ * estado se consulta con `getJob`. El PDF se sirve después por
+ * `/v1/artefactos/{job_id}/reporte.pdf`.
+ */
+export type ReportRequest = {
+  /** Job de análisis ya terminado al que se le pide el reporte. */
+  job_id: string;
+  /** Idioma del reporte (RNF-U-3: el idioma de la app). */
+  language: 'es' | 'en';
+  /**
+   * Narrativa interpretativa de un modelo local.
+   *
+   * Apagada por defecto (S13): sin ella el PDF es determinista.
+   */
+  include_llm_narrative: boolean;
+};
+
+/**
+ * Pregunta para el análisis preliminar asistido por LLM
+ * (`POST /v1/model_llm/`).
+ *
+ * El esquema del backend (`RagChatRequest`) no acepta campos extra: la
+ * pregunta es obligatoria y el resto es opcional.
+ */
+export type RagChatRequest = {
+  /** Pregunta del usuario (cómo interpretar el resultado). */
+  question: string;
+  /** Job de análisis completado que se usa como contexto. */
+  job_id?: string;
+  /** Idioma de la respuesta. */
+  language?: 'es' | 'en';
+  /** Cantidad de fragmentos de conocimiento a recuperar. */
+  top_k?: number;
+};
+
+/**
+ * Respuesta del análisis preliminar con LLM.
+ *
+ * `sources` son los fragmentos que respaldan la respuesta (la trazabilidad
+ * que exige RB-12).
+ */
+export type RagChatResponse = {
+  answer: string;
+  sources?: { source: string; score: number | null; excerpt: string }[];
+};
+
+/**
  * Figura servida por el canal `api:file`: el PNG en base64.
  *
  * El renderer arma un `blob:` URL a partir del base64; el binario nunca
@@ -501,6 +579,16 @@ export type FigurePayload = {
 };
 
 // ─── Exportación de figuras al disco ────────────────────────────────────────
+
+/**
+ * Tipo de artefacto que se exporta al disco.
+ *
+ * `figura` es el default (y lo que hace el canal desde siempre): el
+ * proceso main arma `/v1/files/{job_id}/{name}.png`. `reporte` arma
+ * `/v1/artefactos/{job_id}/{name}.pdf`. El renderer nunca manda rutas en
+ * ninguno de los dos casos.
+ */
+export type ArtifactKind = 'figura' | 'reporte';
 
 /**
  * Resultado de exportar UNA figura al disco (canal `file:save`).
@@ -757,8 +845,18 @@ export interface PyxAPI {
    * proceso main, y la escritura la hace ese proceso (S3.2, S3.3).
    */
   file: {
-    /** Exporta una figura. `name` es el nombre SIN extensión. */
-    save(jobId: string, name: string): Promise<SaveFigureResult>;
+    /**
+     * Exporta una figura. `name` es el nombre SIN extensión.
+     *
+     * `kind` dice qué artefacto es: `figura` (default) o `reporte`. El
+     * proceso main arma la URL según el tipo; la extensión sale siempre del
+     * `content-type` de la respuesta.
+     */
+    save(
+      jobId: string,
+      name: string,
+      kind?: ArtifactKind,
+    ): Promise<SaveFigureResult>;
     /** Exporta todas las figuras de la corrida a una carpeta. */
     saveAll(jobId: string, names: string[]): Promise<SaveAllFiguresResult>;
     /**

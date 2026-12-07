@@ -95,12 +95,21 @@ contextBridge.exposeInMainWorld('pyxAPI', {
      * Exporta una figura. `name` es el nombre SIN extensión: la extensión
      * sale del `content-type` de la respuesta del backend (S4.2).
      *
+     * `kind` dice qué artefacto es: `figura` (lo de siempre) o `reporte`.
+     * El proceso main arma la URL según el tipo; el renderer nunca manda
+     * rutas en ninguno de los dos casos.
+     *
      * @param {string} jobId
      * @param {string} name
+     * @param {'figura'|'reporte'} [kind]
      * @returns {Promise<{ok: boolean, canceled: boolean, path: string|null, written: number, renamed: boolean, bytes: number, error?: string}>}
      */
-    save: (jobId, name) =>
-      ipcRenderer.invoke('file:save', { jobId, name }),
+    save: (jobId, name, kind) =>
+      ipcRenderer.invoke('file:save', {
+        jobId,
+        name,
+        kind: kind || 'figura',
+      }),
 
     /**
      * Exporta todas las figuras de la corrida a una carpeta.
