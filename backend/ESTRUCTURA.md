@@ -18,12 +18,14 @@ Electron (`window.pyxAPI` → `api:request` → `fetch` a `127.0.0.1:8501`).
 |`/v1/archivos/`| GET | Endpoint para listar archivos subidos|
 |`/v1/archivos/`| POST | Endpoint para subir un bloque CSV/TSV (multipart, campo `file`), con validación de la ingesta|
 |`/v1/archivos/`| DELETE | Endpoint para borrar archivos|
-|`/v1/reporte/`| POST | Endpoint para generar reportes (501: requiere red)|
+|`/v1/reporte/`| POST | Endpoint para generar el reporte PDF local de un job completado. Responde `501` si la imagen no incluye las dependencias de RAG (`PYTHOMICS_RAG=0`, el default)|
 |`/v1/model/`| POST | Endpoint para encolar un análisis y recibir su `job_id`|
 |`/v1/jobs/{job_id}/`| GET | Endpoint para consultar el estado, el progreso y el resultado de un job|
 |`/v1/jobs/{job_id}/`| DELETE | Endpoint para cancelar un job y terminar su proceso hijo|
 |`/v1/files/{job_id}/{name}.png`| GET | Endpoint para servir una figura generada por un job|
-|`/v1/model_llm/`| POST | Endpoint para obtener un análisis preliminar de los datos con LLM a través de biomarcadores (501: requiere red)|
+|`/v1/model_llm/`| POST | Alias de `/v1/rag/chat`: análisis preliminar asistido por LLM local a través de los biomarcadores. Responde `501` en builds sin RAG|
+|`/v1/rag/index`| POST | (Re)construye el índice RAG local desde `backend/knowledge/` y los resultados de jobs. Responde `501` en builds sin RAG|
+|`/v1/rag/chat`| POST | Pregunta/respuesta sobre interpretación con RAG + LLM local (Ollama en loopback). Responde `501` en builds sin RAG|
 |`/v1/datasets/`| POST | Endpoint para crear una receta de datos (bloques y variable de clase)|
 |`/v1/datasets/`| GET | Endpoint para listar las recetas guardadas|
 |`/v1/datasets/{dataset_id}/`| GET | Endpoint para obtener una receta de datos|
