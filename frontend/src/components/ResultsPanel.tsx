@@ -1,11 +1,24 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../lib/api';
-import type { Figure, FigureKind, ModelResult } from '../lib/types';
-import { useTranslate } from '../i18n';
+import type {
+  Figure,
+  FigureKind,
+  FigureWarning,
+  ModelResult,
+} from '../lib/types';
+import { useTranslate, type Translate } from '../i18n';
 import type { MessageKey } from '../i18n/messages';
+import { resolveWarningMessageKey } from '../lib/warnings';
 import { BiomarkersTable } from './BiomarkersTable';
-import { CloseIcon } from './icons';
+import { CheckIcon, CloseIcon, WarningIcon } from './icons';
 
 type Props = {
   result: ModelResult;
@@ -27,6 +40,132 @@ const FIGURE_KIND_KEYS: Record<FigureKind, MessageKey> = {
 };
 
 /**
+ * Claves de aviso del RESULTADO que la UI conoce.
+ *
+ * Es una whitelist SEPARADA de la de ingesta (`SUPPORTED_INGEST_WARNING_KEYS`,
+ * en `FileDetails`): son dos familias de avisos. Si compartieran claves, la
+ * tarjeta de avisos de la carga traduciría avisos del análisis (y el
+ * análisis aceptaría avisos de la carga).
+ *
+ * Las dos claves son las que deriva el backend de sus códigos (`W_FIGURE_
+ * RENDER_FAILED` y `W_FIGURE_NO_SPACE`).
+ */
+const SUPPORTED_RESULT_WARNING_KEYS: ReadonlySet<string> = new Set([
+  'result.warnings.figureRenderFailed',
+  'result.warnings.figureNoSpace',
+]);
+
+/**
+ * Etiqueta legible de una figura a partir de su nombre interno.
+ *
+ * El backend manda el nombre interno (`"heatmap"`); el usuario tiene que ver
+ * la etiqueta que ya usa la grilla de figuras ("Heatmap clusterizado
+ * (CIM)"). Un nombre que no está en el mapa se muestra tal cual: mejor un
+ * nombre técnico que una vista rota.
+ */
+function etiquetaDeFigura(t: Translate, nombre: string): string {
+  const clave = FIGURE_KIND_KEYS[nombre as FigureKind];
+  return clave ? t(clave) : nombre;
+}
+
+/**
+ * Avisos del análisis: las figuras que no se pudieron generar.
+ *
+ * El backend los manda en `result.warnings`. Cada aviso trae el código, la
+ * clave de i18n y el nombre interno de la figura que faltó.
+ *
+ * Se AGRUPAN por código: una línea por código, con las figuras del mismo
+ * código unidas por coma. Los dos códigos tienen mensajes DISTINTOS a
+ * propósito: la acción del usuario es distinta (esperar y reintentar vs.
+ * liberar espacio en disco).
+ *
+ * El tono es de ADVERTENCIA, no de error: el análisis es válido y completo
+ * salvo por esa figura (S4.2).
+ */
+function FigureWarningsBanner({ avisos }: { avisos: FigureWarning[] }) {
+  const t = useTranslate();
+
+  // Un grupo por código, en el orden en que llegaron los avisos.
+  const grupos = new Map<
+    string,
+    { messageKey: string; cantidad: number; figuras: string[] }
+  >();
+
+  for (const aviso of avisos) {
+    const nombre = aviso.detail?.figure;
+    const etiqueta = nombre ? etiquetaDeFigura(t, nombre) : null;
+    const grupo = grupos.get(aviso.code);
+    if (grupo) {
+      grupo.cantidad += 1;
+      if (etiqueta && !grupo.figuras.includes(etiqueta)) {
+        grupo.figuras.push(etiqueta);
+      }
+      continue;
+    }
+    grupos.set(aviso.code, {
+      messageKey: aviso.message_key,
+      cantidad: 1,
+      figuras: etiqueta ? [etiqueta] : [],
+    });
+  }
+
+  const lineas = [...grupos.entries()].map(([codigo, grupo]) => {
+    const clave = resolveWarningMessageKey(
+      grupo.messageKey,
+      SUPPORTED_RESULT_WARNING_KEYS,
+    );
+    const figuras = grupo.figuras.join(', ');
+
+    // Clave desconocida (o sin figura nombrada): texto genérico, nunca la
+    // clave cruda (S4.4).
+    if (!clave || !figuras) {
+      return {
+        codigo,
+        texto: figuras
+          ? t('results.warningGeneric', { figures: figuras })
+          : t('results.warningGenericNoFigure', { count: grupo.cantidad }),
+      };
+    }
+
+    const texto = t(clave, {
+      count: grupo.cantidad,
+      figures: figuras,
+    });
+    return {
+      codigo,
+      texto:
+        texto === clave
+          ? t('results.warningGeneric', { figures: figuras })
+          : texto,
+    };
+  });
+
+  if (lineas.length === 0) return null;
+
+  return (
+    <div
+      role="status"
+      className="rounded border border-sem-warning-border bg-sem-warning-bg p-3 text-sem-warning"
+    >
+      <p className="text-sm font-medium">
+        {/* Icono + texto: la severidad no depende solo del color (WCAG 1.4.1). */}
+        <span className="inline-flex items-start gap-1.5">
+          <WarningIcon className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{t('results.warningsTitle')}</span>
+        </span>
+      </p>
+      <ul className="list-disc pl-5 mt-1 space-y-1">
+        {lineas.map((linea) => (
+          <li key={linea.codigo} className="text-sm">
+            {linea.texto}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
  * Proporción (ancho/alto) a partir de la cual una figura ocupa la fila
  * completa de la grilla.
  *
@@ -39,6 +178,285 @@ const FIGURE_KIND_KEYS: Record<FigureKind, MessageKey> = {
  * círculo de correlaciones) sí.
  */
 const PROPORCION_ANCHA = 1.25;
+
+/**
+ * Ícono de descarga.
+ *
+ * Vive acá (y no en `icons.tsx`) porque es el único de la exportación:
+ * los íconos compartidos están en `components/icons.tsx`.
+ */
+function DownloadIcon(props: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={props.className}
+    >
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <polyline points="7 10 12 15 17 10" />
+      <line x1="12" y1="15" x2="12" y2="3" />
+    </svg>
+  );
+}
+
+/**
+ * Estado de una exportación: lo que se le dice al usuario.
+ *
+ * `tono: 'ok'` es un aviso discreto; `tono: 'error'` es un banner con las
+ * variables semánticas (`--sem-error`). Cancelar NO tiene estado: no es
+ * un error y no muestra nada (S3.4).
+ */
+export type EstadoExportacion = {
+  tono: 'ok' | 'error';
+  texto: string;
+  /**
+   * Si trae datos, el aviso ofrece "mostrar en carpeta".
+   *
+   * Es una acción del usuario, no una reacción automática: abrir el explorador
+   * después de cada escritura roba el foco en mitad de la lectura de resultados
+   * (S3.6). El renderer solo conoce el job y la figura; la ruta la tiene el
+   * main (S3.2).
+   */
+  revelar?: { jobId: string; name: string; label?: string };
+};
+
+/**
+ * Aviso del resultado de una exportación.
+ *
+ * El error usa las variables semánticas (`--sem-error`) y SIEMPRE lleva
+ * ícono: la severidad no depende solo del color (WCAG 1.4.1).
+ */
+export function ExportStatusMessage({
+  estado,
+}: {
+  estado: EstadoExportacion | null;
+}) {
+  const t = useTranslate();
+  const [revelando, setRevelando] = useState(false);
+
+  if (!estado) return null;
+  const esError = estado.tono === 'error';
+
+  const revelar = async () => {
+    if (!estado.revelar) return;
+    setRevelando(true);
+    try {
+      const res = await window.pyxAPI.file.reveal(
+        estado.revelar.jobId,
+        estado.revelar.name,
+      );
+      if (!res.ok && res.error) {
+        // El fallo al revelar no desmerece la exportación: el archivo ya está
+        // escrito. Se avisa en el mismo carril del mensaje.
+        setRevelando(false);
+        return;
+      }
+    } finally {
+      setRevelando(false);
+    }
+  };
+
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <p
+        role={esError ? 'alert' : 'status'}
+        className={
+          esError
+            ? 'text-sm text-sem-error bg-sem-error-bg border border-sem-error-border rounded px-3 py-2'
+            : 'text-xs text-slate-600'
+        }
+      >
+        <span className="inline-flex items-start gap-1.5">
+          {esError ? (
+            <CloseIcon className="mt-0.5 h-4 w-4 shrink-0" />
+          ) : (
+            <CheckIcon className="mt-0.5 h-4 w-4 shrink-0" />
+          )}
+          <span className="break-words">{estado.texto}</span>
+        </span>
+      </p>
+      {!esError && estado.revelar && (
+        <button
+          type="button"
+          onClick={() => void revelar()}
+          disabled={revelando}
+          aria-label={
+            estado.revelar.name === '*'
+              ? t('results.revealFolderLabel')
+              : t('results.revealFigureLabel', {
+                  // La etiqueta traducida de la figura, no el nombre interno
+                  // del archivo: "Mostrar scores_demo en el explorador" no le
+                  // dice nada a quien escucha la pantalla.
+                  kind: estado.revelar.label ?? estado.revelar.name,
+                })
+          }
+          className="btn-secondary px-2 py-1 text-xs"
+        >
+          {t('results.revealInFolder')}
+        </button>
+      )}
+    </span>
+  );
+}
+
+/**
+ * Menú de formatos de exportación de una figura.
+ *
+ * PNG es el único formato que el backend genera hoy. PDF y SVG aparecen
+ * deshabilitados y con la aclaración "(de la figura, próximamente)"
+ * (S4.3): `/v1/reporte/` devuelve 501, así que un "PDF" a secas se
+ * confunde con el reporte diferido.
+ *
+ * El control va FUERA de la imagen (en el pie de foto): la esquina
+ * inferior derecha de varias figuras tiene leyenda, y el `<img>` ya está
+ * dentro del botón que abre la vista ampliada (S1.1, S1.3).
+ */
+function FigureExportMenu({
+  etiqueta,
+  onExportar,
+  exportando,
+}: {
+  etiqueta: string;
+  onExportar: () => void;
+  exportando: boolean;
+}) {
+  const [abierto, setAbierto] = useState(false);
+  const contenedorRef = useRef<HTMLDivElement>(null);
+  const disparadorRef = useRef<HTMLButtonElement>(null);
+  const itemsRef = useRef<(HTMLButtonElement | null)[]>([]);
+  const menuId = useId();
+  const t = useTranslate();
+
+  // El menú se cierra solo: click afuera o Escape.
+  useEffect(() => {
+    if (!abierto) return;
+    const alClic = (evento: MouseEvent) => {
+      const nodo = contenedorRef.current;
+      if (nodo && !nodo.contains(evento.target as Node)) {
+        setAbierto(false);
+      }
+    };
+    const alEscape = (evento: KeyboardEvent) => {
+      if (evento.key === 'Escape') setAbierto(false);
+    };
+    document.addEventListener('mousedown', alClic);
+    document.addEventListener('keydown', alEscape);
+    return () => {
+      document.removeEventListener('mousedown', alClic);
+      document.removeEventListener('keydown', alEscape);
+    };
+  }, [abierto]);
+
+  // Al abrir, el foco entra al menú (patrón de menú de la ARIA): el
+  // teclado no se queda en el disparador.
+  useEffect(() => {
+    if (abierto) itemsRef.current[0]?.focus();
+  }, [abierto]);
+
+  /**
+   * Teclado del menú: flechas, Inicio, Fin y Escape (patrón de menú de
+   * la ARIA). Los ítems deshabilitados se saltan.
+   */
+  const alTeclear = (evento: ReactKeyboardEvent<HTMLDivElement>) => {
+    const items = itemsRef.current.filter(
+      (item): item is HTMLButtonElement => Boolean(item && !item.disabled),
+    );
+    if (items.length === 0) return;
+    const indice = items.indexOf(document.activeElement as HTMLButtonElement);
+
+    if (evento.key === 'ArrowDown') {
+      evento.preventDefault();
+      items[(indice + 1) % items.length]?.focus();
+    } else if (evento.key === 'ArrowUp') {
+      evento.preventDefault();
+      items[(indice - 1 + items.length) % items.length]?.focus();
+    } else if (evento.key === 'Home') {
+      evento.preventDefault();
+      items[0]?.focus();
+    } else if (evento.key === 'End') {
+      evento.preventDefault();
+      items[items.length - 1]?.focus();
+    } else if (evento.key === 'Escape') {
+      evento.preventDefault();
+      setAbierto(false);
+      disparadorRef.current?.focus();
+    } else if (evento.key === 'Tab') {
+      setAbierto(false);
+    }
+  };
+
+  return (
+    <div className="relative" ref={contenedorRef}>
+      <button
+        ref={disparadorRef}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={abierto}
+        aria-controls={abierto ? menuId : undefined}
+        aria-label={t('results.figureExportLabel', { kind: etiqueta })}
+        onClick={() => setAbierto((valor) => !valor)}
+        disabled={exportando}
+        className="inline-flex min-h-[2rem] items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-pharma-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-pharma-500 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        <DownloadIcon className="h-4 w-4" />
+        <span>{t('results.figureExport')}</span>
+      </button>
+      {abierto && (
+        <div
+          id={menuId}
+          role="menu"
+          aria-label={t('results.exportMenuLabel', { kind: etiqueta })}
+          onKeyDown={alTeclear}
+          className="absolute right-0 z-20 mt-1 w-64 rounded border border-slate-200 bg-white py-1 shadow-lg"
+        >
+          <button
+            ref={(nodo) => {
+              itemsRef.current[0] = nodo;
+            }}
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setAbierto(false);
+              onExportar();
+            }}
+            className="block w-full px-3 py-2 text-left text-xs text-slate-700 hover:bg-pharma-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-pharma-500"
+          >
+            {t('results.exportFormatPng')}
+          </button>
+          <button
+            ref={(nodo) => {
+              itemsRef.current[1] = nodo;
+            }}
+            type="button"
+            role="menuitem"
+            disabled
+            aria-disabled="true"
+            className="block w-full cursor-not-allowed px-3 py-2 text-left text-xs text-slate-400"
+          >
+            {t('results.exportFormatPdf')}
+          </button>
+          <button
+            ref={(nodo) => {
+              itemsRef.current[2] = nodo;
+            }}
+            type="button"
+            role="menuitem"
+            disabled
+            aria-disabled="true"
+            className="block w-full cursor-not-allowed px-3 py-2 text-left text-xs text-slate-400"
+          >
+            {t('results.exportFormatSvg')}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /**
  * ¿La figura ocupa la fila completa?
@@ -187,6 +605,8 @@ function FigureImage({
 }) {
   const [url, setUrl] = useState<string | null>(null);
   const [fallo, setFallo] = useState(false);
+  const [exportando, setExportando] = useState(false);
+  const [estado, setEstado] = useState<EstadoExportacion | null>(null);
   const t = useTranslate();
   // Guarda la URL creada para poder revocarla al desmontar.
   const urlRef = useRef<string | null>(null);
@@ -232,6 +652,51 @@ function FigureImage({
         })
       : null;
 
+  /**
+   * Exporta la figura al disco.
+   *
+   * El payload es solo `{jobId, name}`: el renderer NO manda rutas. El
+   * destino lo elige el usuario en el diálogo nativo del proceso main.
+   *
+   * Cancelar no es un error: no se muestra ningún aviso (S3.4).
+   */
+  const exportar = async () => {
+    setExportando(true);
+    try {
+      const res = await window.pyxAPI.file.save(jobId, figure.name);
+      if (res.canceled) {
+        setEstado(null);
+        return;
+      }
+      if (!res.ok) {
+        setEstado({
+          tono: 'error',
+          texto: t('results.exportError', {
+            detail: res.error ?? t('common.error'),
+          }),
+        });
+        return;
+      }
+      setEstado({
+        tono: 'ok',
+        texto: res.renamed
+          ? t('results.exportDoneRenamed', { path: res.path ?? '' })
+          : t('results.exportDone', { path: res.path ?? '' }),
+        // La ruta no viaja acá: el main la tiene registrada bajo este par.
+        revelar: { jobId, name: figure.name, label: etiqueta },
+      });
+    } catch (err) {
+      setEstado({
+        tono: 'error',
+        texto: t('results.exportError', {
+          detail: (err as Error).message,
+        }),
+      });
+    } finally {
+      setExportando(false);
+    }
+  };
+
   return (
     <figure className="space-y-2">
       {url ? (
@@ -260,13 +725,109 @@ function FigureImage({
           </span>
         </p>
       )}
-      <figcaption className="flex items-baseline justify-between gap-3 text-xs text-slate-500">
+      {/*
+        El aviso de la exportación va ANTES del pie de foto: en un
+        `<figure>` el `<figcaption>` tiene que ser el primer o el último
+        hijo.
+      */}
+      <ExportStatusMessage estado={estado} />
+      <figcaption className="flex items-center justify-between gap-3 text-xs text-slate-500">
         <span>{etiqueta}</span>
-        {dimensiones && (
-          <span className="font-mono text-slate-400">{dimensiones}</span>
-        )}
+        <span className="flex items-center gap-3">
+          {dimensiones && (
+            <span className="font-mono text-slate-400">{dimensiones}</span>
+          )}
+          {/* El control solo existe si la figura cargó (S1.4). */}
+          {url && (
+            <FigureExportMenu
+              etiqueta={etiqueta}
+              onExportar={exportar}
+              exportando={exportando}
+            />
+          )}
+        </span>
       </figcaption>
     </figure>
+  );
+}
+
+/**
+ * Control "Exportar todas": exporta TODAS las figuras de la corrida con
+ * un solo selector de carpeta (S2.1).
+ *
+ * El renderer manda la lista de NOMBRES de las figuras: la carpeta la
+ * elige el usuario en el diálogo nativo del proceso main, y el proceso
+ * main nunca pisa lo que ya está en la carpeta (S2.3).
+ */
+export function ExportAllButton({
+  jobId,
+  names,
+}: {
+  jobId: string;
+  names: string[];
+}) {
+  const [exportando, setExportando] = useState(false);
+  const [estado, setEstado] = useState<EstadoExportacion | null>(null);
+  const t = useTranslate();
+
+  const exportar = async () => {
+    setExportando(true);
+    try {
+      const res = await window.pyxAPI.file.saveAll(jobId, names);
+      // Cancelar no es un error: no se muestra ningún aviso (S3.4).
+      if (res.canceled) {
+        setEstado(null);
+        return;
+      }
+      if (!res.ok) {
+        setEstado({
+          tono: 'error',
+          texto: t('results.exportAllError', {
+            detail: res.error ?? t('common.error'),
+          }),
+        });
+        return;
+      }
+      setEstado({
+        tono: 'ok',
+        texto: res.renamed
+          ? t('results.exportAllDoneRenamed', {
+              count: res.written,
+              folder: res.directory ?? '',
+            })
+          : t('results.exportAllDone', {
+              count: res.written,
+              folder: res.directory ?? '',
+            }),
+        // En la exportación masiva se revela la carpeta, no un archivo.
+        revelar: { jobId, name: '*' },
+      });
+    } catch (err) {
+      setEstado({
+        tono: 'error',
+        texto: t('results.exportAllError', {
+          detail: (err as Error).message,
+        }),
+      });
+    } finally {
+      setExportando(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col items-end gap-2">
+      <button
+        type="button"
+        className="btn-secondary focus-visible:ring-2 focus-visible:ring-pharma-500"
+        onClick={exportar}
+        disabled={exportando}
+        aria-label={t('results.exportAllLabel')}
+      >
+        <DownloadIcon className="h-4 w-4" />
+        {exportando ? t('results.exportAllRunning') : t('results.exportAll')}
+      </button>
+      <ExportStatusMessage estado={estado} />
+    </div>
   );
 }
 
@@ -302,6 +863,13 @@ export function ResultsPanel({ result, jobId }: Props) {
 
   return (
     <div className="space-y-4">
+      {/*
+        Avisos del análisis (las figuras que no se pudieron generar). Van
+        ARRIBA de la grilla de figuras: es lo primero que hay que leer
+        antes de mirar los resultados (S4.1).
+      */}
+      <FigureWarningsBanner avisos={result.warnings ?? []} />
+
       {result.figures.length > 0 && (
         <section
           className="card p-6 space-y-3"

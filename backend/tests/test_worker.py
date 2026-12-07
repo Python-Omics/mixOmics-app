@@ -64,7 +64,7 @@ def test_el_worker_registra_las_etapas_en_orden(
     monkeypatch.setattr(
         worker,
         "_build_result",
-        lambda fitted, *, n_components, seed, bloques=None, target=None, paleta_efectiva=None: resultado,
+        lambda fitted, *, n_components, seed, bloques=None, target=None, paleta_efectiva=None, dpi: resultado,
     )
 
     spec = worker.JobSpec.model_validate(
@@ -251,7 +251,7 @@ def test_una_figura_que_falla_no_tumba_el_job(
     )
 
     def _figura_buena(kind: str):
-        def _dibujar(fitted: Any, ruta: Path) -> Figure:
+        def _dibujar(fitted: Any, ruta: Path, *, dpi: int) -> Figure:
             return Figure(
                 kind=kind,
                 path=ruta.name,
@@ -261,7 +261,7 @@ def test_una_figura_que_falla_no_tumba_el_job(
 
         return _dibujar
 
-    def _figura_rota(fitted: Any, ruta: Path) -> Figure:
+    def _figura_rota(fitted: Any, ruta: Path, *, dpi: int) -> Figure:
         raise RuntimeError("no hay memoria")
 
     monkeypatch.setattr(worker, "_figura_biomarkers", _figura_buena("biomarkers"))
@@ -269,13 +269,17 @@ def test_una_figura_que_falla_no_tumba_el_job(
     monkeypatch.setattr(worker, "_figura_network", _figura_buena("network"))
     monkeypatch.setattr(worker, "_figura_circos", _figura_buena("circos"))
 
-    figuras = worker._build_diablo_figures(ajustado, tmp_path)
+    figuras, avisos = worker._build_diablo_figures(
+        ajustado, tmp_path, dpi=worker.DPI_FIGURA_POR_DEFECTO
+    )
 
     assert [figura.kind for figura in figuras] == [
         "biomarkers",
         "network",
         "circos",
     ]
+    # Y la figura que falta queda avisada, con su nombre (S2.1).
+    assert [aviso.detail["figure"] for aviso in avisos] == ["heatmap"]
 
 
 def test_si_todas_las_figuras_fallan_el_job_no_tumba(
@@ -296,7 +300,7 @@ def test_si_todas_las_figuras_fallan_el_job_no_tumba(
         keepX=None,
     )
 
-    def _figura_rota(fitted: Any, ruta: Path) -> Any:
+    def _figura_rota(fitted: Any, ruta: Path, *, dpi: int) -> Any:
         raise RuntimeError("no hay memoria")
 
     for nombre in (
@@ -307,4 +311,9 @@ def test_si_todas_las_figuras_fallan_el_job_no_tumba(
     ):
         monkeypatch.setattr(worker, nombre, _figura_rota)
 
-    assert worker._build_diablo_figures(ajustado, tmp_path) == []
+    figuras, avisos = worker._build_diablo_figures(
+        ajustado, tmp_path, dpi=worker.DPI_FIGURA_POR_DEFECTO
+    )
+
+    assert figuras == []
+    assert len(avisos) == 4

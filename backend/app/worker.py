@@ -25,9 +25,12 @@ nunca importa matplotlib ni ``pythomics.visualizations``.
 from __future__ import annotations
 
 import csv
+import errno
 import hashlib
 import json
 import logging
+import math
+import os
 import re
 import secrets
 import sys
@@ -41,7 +44,12 @@ import numpy as np
 import pandas as pd
 
 from app.datasets import DatasetStore
-from app.errors import ErrorCode, PythomicsError
+from app.errors import (
+    ErrorCode,
+    PythomicsError,
+    WarningCode,
+    derive_warning_message_key,
+)
 from app.jobs import write_error, write_json_atomic
 from app.paths import DATASETS_SUBDIR
 from app.schemas import (
@@ -49,6 +57,7 @@ from app.schemas import (
     BlockRef,
     DataFileFingerprint,
     Figure,
+    FigureWarning,
     JobSpec,
     ModelResult,
     PaletteSpec,
@@ -166,6 +175,30 @@ CORTES_RELEVANCE = (0.5, 0.4, 0.3, 0.2)
 
 #: Tamaño de lectura para el cálculo de la huella de los archivos.
 TAMANO_HASH = 1024 * 1024
+
+#: Variable de entorno con la resolución (dpi) de las figuras.
+#:
+#: Es un knob de operador (S2.2): no hay control de resolución en el UI.
+#: El worker lo lee **una sola vez por corrida** y todas las figuras de
+#: esa corrida salen con la misma resolución.
+DPI_ENV = "PYTHOMICS_FIGURA_DPI"
+
+#: Resolución (dpi) por defecto de las figuras.
+#:
+#: POR QUÉ 150 y no el 100 de matplotlib: el panel del renderer muestra la
+#: figura en una columna de ~700 px CSS, y una pantalla 2x (Retina) pide
+#: 1400 px de dispositivo. Una figura de 969 px (a 100 dpi) se ve estirada;
+#: a 150 dpi la misma figura mide ~1454 px, o sea que es **nativa** en la
+#: pantalla. Los 300 dpi son el objetivo de **impresión**, no de pantalla:
+#: triplican el peso del archivo (~6 MB por figura de círculos) sin ganar
+#: nada en un monitor.
+DPI_FIGURA_POR_DEFECTO = 150
+
+#: Rango del dpi que se acepta: de 72 (el mínimo de una pantalla) a 600
+#: (muy por encima de lo necesario, pero sin dejar que un error de tipeo
+#: genere una imagen de veinte gigabytes).
+DPI_FIGURA_MINIMO = 72
+DPI_FIGURA_MAXIMO = 600
 
 
 @dataclass(slots=True)
@@ -799,6 +832,7 @@ def _resultado_diablo(
     n_components: int,
     bloques: list[_LoadedBlock] | None = None,
     target: TargetSpec | None = None,
+    dpi: int,
 ) -> ModelResult:
     """Construye el resultado serializable del DIABLO.
 
@@ -865,6 +899,7 @@ def _resultado_diablo(
         r_version=version_r,
         mixomics_version=version_mixomics,
         seed=fitted.seed,
+        figura_dpi=dpi,
         params={
             "model_type": "DIABLO",
             "estimator": "DIABLOWrapper",
@@ -1028,6 +1063,107 @@ def _nombre_figura(base: str, usados: set[str]) -> str:
     return nombre
 
 
+def _resolver_dpi_figura() -> int:
+    """Resuelve la resolución (dpi) de las figuras de la corrida.
+
+    Lee :data:`DPI_ENV` y devuelve el dpi con el que se guardan todas las
+    figuras. **Nunca falla** (S1.4): un valor inválido (basura, 0, negativo
+    o fuera de rango) avisa y cae al default, para que un knob mal tipeado
+    no pueda tumbar un análisis ni dejar un error opaco.
+
+    El valor se resuelve **una sola vez por corrida** (``run_job``): el
+    aviso sale una vez, no una vez por figura.
+
+    Un valor con decimales se recorta **hacia cero** al entero, no se
+    redondea al entero más cercano: ``150.7`` cae así en el default (150) y
+    no inventa un dpi de 151 que nadie pidió.
+    """
+    if DPI_ENV not in os.environ:
+        return DPI_FIGURA_POR_DEFECTO
+
+    crudo = os.environ.get(DPI_ENV, "").strip()
+
+    if not crudo:
+        logger.warning(
+            "%s está vacía: las figuras se guardan con el dpi por defecto "
+            "(%d).",
+            DPI_ENV,
+            DPI_FIGURA_POR_DEFECTO,
+        )
+        return DPI_FIGURA_POR_DEFECTO
+
+    try:
+        valor = float(crudo)
+    except ValueError:
+        logger.warning(
+            "%s vale '%s' y no es un número: las figuras se guardan con el "
+            "dpi por defecto (%d).",
+            DPI_ENV,
+            crudo,
+            DPI_FIGURA_POR_DEFECTO,
+        )
+        return DPI_FIGURA_POR_DEFECTO
+
+    if not math.isfinite(valor):
+        logger.warning(
+            "%s vale '%s' y no es un número finito: las figuras se guardan "
+            "con el dpi por defecto (%d).",
+            DPI_ENV,
+            crudo,
+            DPI_FIGURA_POR_DEFECTO,
+        )
+        return DPI_FIGURA_POR_DEFECTO
+
+    entero = int(valor)
+
+    if not DPI_FIGURA_MINIMO <= entero <= DPI_FIGURA_MAXIMO:
+        logger.warning(
+            "%s vale '%s' y está fuera del rango [%d, %d]: las figuras se "
+            "guardan con el dpi por defecto (%d).",
+            DPI_ENV,
+            crudo,
+            DPI_FIGURA_MINIMO,
+            DPI_FIGURA_MAXIMO,
+            DPI_FIGURA_POR_DEFECTO,
+        )
+        return DPI_FIGURA_POR_DEFECTO
+
+    if entero != valor:
+        logger.warning(
+            "%s vale '%s': se recorta al entero %d.",
+            DPI_ENV,
+            crudo,
+            entero,
+        )
+
+    return entero
+
+
+def _guardar_figura(figura: Any, ruta: Path, dpi: int) -> None:
+    """Guarda la figura como PNG, con la resolución de la corrida y sin borde.
+
+    ``dpi`` es el valor resuelto para la corrida (S1.1): todas las figuras
+    salen con la misma resolución.
+
+    ``bbox_inches="tight"`` recorta el lienzo a la caja del contenido
+    (S1.5): la figura no arrastra el borde vacío de la página. No se pasa
+    ``pad_inches`` (queda el que matplotlib tenga configurado) ni
+    ``quality``: el formato sigue siendo PNG (S2.1).
+
+    OJO: la biblioteca (``pycirclize``, que usa ``plot_circos``) cambia
+    los rcParams **globales** de matplotlib al importarse
+    (``savefig.bbox='tight'`` y ``savefig.pad_inches=0.5``). Las figuras ya
+    salían recortadas por esa mutación global. Pasar el recorte de forma
+    explícita deja el comportamiento en la llamada y no en el estado
+    global de matplotlib.
+
+    El recorte nunca come contenido: las leyendas, los títulos y la barra
+    de color son artistas de la figura, así que matplotlib los tiene en
+    cuenta al calcular la caja.
+    """
+    figura.savefig(ruta, format="png", dpi=dpi, bbox_inches="tight")
+
+
 def _dimensiones_png(ruta: Path) -> tuple[int, int] | None:
     """Lee el ancho y el alto de un PNG desde su cabecera IHDR.
 
@@ -1105,6 +1241,8 @@ def _generar_sample_plot(
     hue: str | None,
     ruta: Path,
     colores_clase: dict[str, str] | None = None,
+    *,
+    dpi: int,
 ) -> Figure:
     """Genera el sample plot de un bloque y lo guarda como PNG.
 
@@ -1113,6 +1251,8 @@ def _generar_sample_plot(
     viene, la figura se dibuja con el default de la biblioteca (la paleta
     ``Set1`` de seaborn): pasarle ``palette=None`` cambiaría los colores
     de hoy (S8.1).
+
+    ``dpi`` es la resolución resuelta para la corrida (S1.1).
 
     La importación de matplotlib y de la biblioteca de figuras es **local**:
     el proceso de la API no debe cargar ninguno de los dos.
@@ -1150,7 +1290,7 @@ def _generar_sample_plot(
         )
 
     try:
-        figura.savefig(ruta, format="png")
+        _guardar_figura(figura, ruta, dpi)
     finally:
         plt.close(figura)
 
@@ -1173,6 +1313,7 @@ def _build_figures(
     directorio: Path,
     *,
     paleta: PaletteSpec | None = None,
+    dpi: int,
 ) -> list[Figure]:
     """Genera las figuras del análisis y las deja en el directorio del job.
 
@@ -1222,14 +1363,17 @@ def _build_figures(
                 hue,
                 directorio / f"{nombre}.png",
                 colores_clase,
+                dpi=dpi,
             )
         )
 
     return figuras
 
 
-def _figura_biomarkers(fitted: _FittedDiablo, ruta: Path) -> Figure:
+def _figura_biomarkers(fitted: _FittedDiablo, ruta: Path, *, dpi: int) -> Figure:
     """Dibuja el loading plot de los biomarcadores, un panel por bloque.
+
+    ``dpi`` es la resolución resuelta para la corrida (S1.1).
 
     La importación de matplotlib y de la biblioteca de figuras es **local**:
     el proceso de la API no debe cargar ninguno de los dos.
@@ -1256,7 +1400,7 @@ def _figura_biomarkers(fitted: _FittedDiablo, ruta: Path) -> Figure:
     )
 
     try:
-        figura.savefig(ruta, format="png")
+        _guardar_figura(figura, ruta, dpi)
     finally:
         plt.close(figura)
 
@@ -1272,12 +1416,14 @@ def _figura_biomarkers(fitted: _FittedDiablo, ruta: Path) -> Figure:
     )
 
 
-def _figura_circos(fitted: _FittedDiablo, ruta: Path) -> Figure:
+def _figura_circos(fitted: _FittedDiablo, ruta: Path, *, dpi: int) -> Figure:
     """Dibuja el círculo de correlaciones entre los bloques del DIABLO.
 
     El círculo usa la API de DIABLO/PLS de la biblioteca: los loadings, los
     nombres de las variables, las matrices de entrada y los variates del
     modelo. Por eso no sirve el sample plot del PCA.
+
+    ``dpi`` es la resolución resuelta para la corrida (S1.1).
     """
     try:
         import matplotlib
@@ -1312,7 +1458,7 @@ def _figura_circos(fitted: _FittedDiablo, ruta: Path) -> Figure:
     figura, _ = plot_circos(fitted.model, **argumentos)
 
     try:
-        figura.savefig(ruta, format="png")
+        _guardar_figura(figura, ruta, dpi)
     finally:
         plt.close(figura)
 
@@ -1708,7 +1854,7 @@ def _cargar_paleta(dataset_id: str, spec_path: Path) -> PaletteSpec | None:
     return _paleta_del_proyecto(_paleta_sin_colores_invalidos(receta.palette))
 
 
-def _figura_heatmap(fitted: _FittedDiablo, ruta: Path) -> Figure | None:
+def _figura_heatmap(fitted: _FittedDiablo, ruta: Path, *, dpi: int) -> Figure | None:
     """Dibuja el heatmap clusterizado (CIM) del DIABLO.
 
     El CIM es el **Clustered Image Map** de la biblioteca: las muestras en
@@ -1722,6 +1868,8 @@ def _figura_heatmap(fitted: _FittedDiablo, ruta: Path) -> Figure | None:
     figura se dibuja sobre un modelo recortado a las
     :data:`VARIABLES_POR_BLOQUE_FIGURAS` variables más importantes de cada
     bloque.
+
+    ``dpi`` es la resolución resuelta para la corrida (S1.1).
 
     Devuelve ``None`` cuando no hay nada que dibujar: el job no se pierde
     por una figura.
@@ -1780,7 +1928,7 @@ def _figura_heatmap(fitted: _FittedDiablo, ruta: Path) -> Figure | None:
     )
 
     try:
-        grilla.figure.savefig(ruta, format="png")
+        _guardar_figura(grilla.figure, ruta, dpi)
     finally:
         plt.close(grilla.figure)
 
@@ -1812,12 +1960,14 @@ def _margen_para_leyendas(eje: Any) -> None:
     eje.set_ylim(y_min - 0.18 * alto, y_max + 0.08 * alto)
 
 
-def _figura_network(fitted: _FittedDiablo, ruta: Path) -> Figure | None:
+def _figura_network(fitted: _FittedDiablo, ruta: Path, *, dpi: int) -> Figure | None:
     """Dibuja la red de relevancia entre los bloques del DIABLO.
 
     La red usa ``plot_network`` de la biblioteca: cruza las variables de
     bloques distintos según su correlación con los variates, y descarta las
     variables que no están conectadas con nadie.
+
+    ``dpi`` es la resolución resuelta para la corrida (S1.1).
 
     La biblioteca no acepta un corte que venga del usuario: se prueban los
     cortes de :data:`CORTES_RELEVANCE`, del más estricto al más laxo, y el
@@ -1887,7 +2037,7 @@ def _figura_network(fitted: _FittedDiablo, ruta: Path) -> Figure | None:
         _margen_para_leyendas(eje)
 
         try:
-            figura.savefig(ruta, format="png")
+            _guardar_figura(figura, ruta, dpi)
         finally:
             plt.close(figura)
 
@@ -1910,19 +2060,77 @@ def _figura_network(fitted: _FittedDiablo, ruta: Path) -> Figure | None:
     return None
 
 
+def _es_error_de_espacio(exc: BaseException) -> bool:
+    """¿La excepción es (o envuelve) un ``ENOSPC``?
+
+    ``PIL`` y ``pythomics`` pueden envolver el error de escritura del PNG
+    en otra excepción: el ``errno`` no llega en la excepción de arriba sino
+    en su cadena de ``__cause__``/``__context__``. Por eso se recorre la
+    cadena completa y no solo la excepción que se capturó.
+    """
+    vistos: set[int] = set()
+    actual: BaseException | None = exc
+    while actual is not None and id(actual) not in vistos:
+        vistos.add(id(actual))
+        if isinstance(actual, OSError) and actual.errno == errno.ENOSPC:
+            return True
+        actual = actual.__cause__ or actual.__context__
+    return False
+
+
+def _aviso_de_figura(nombre: str, exc: BaseException) -> FigureWarning | None:
+    """Construye el aviso de una figura que no se pudo dibujar.
+
+    Devuelve ``None`` si el aviso no se puede construir (S2.4): la
+    telemetría nunca puede tumbar el trabajo.
+    """
+    try:
+        codigo = (
+            WarningCode.W_FIGURE_NO_SPACE
+            if _es_error_de_espacio(exc)
+            else WarningCode.W_FIGURE_RENDER_FAILED
+        )
+        return FigureWarning(
+            code=codigo.value,
+            message_key=derive_warning_message_key(codigo),
+            # Solo el nombre de la figura: el texto de la excepción puede
+            # traer rutas del contenedor y no es traducible (S2.3).
+            detail={"figure": nombre},
+        )
+    except Exception:  # noqa: BLE001 - la telemetría no tumba el job
+        logger.warning(
+            "No se pudo construir el aviso de la figura '%s'.",
+            nombre,
+            exc_info=True,
+        )
+        return None
+
+
 def _figura_con_respaldo(
     nombre: str,
     dibujar: Callable[[_FittedDiablo, Path], Figure | None],
     fitted: _FittedDiablo,
     ruta: Path,
-) -> Figure | None:
+    *,
+    dpi: int,
+) -> tuple[Figure | None, FigureWarning | None]:
     """Dibuja una figura sin tumbar el job si falla.
 
     El job ya tiene resultados válidos: perder una figura es preferible a
-    perder el análisis. El motivo del fallo queda en el log del worker.
+    perder el análisis. El motivo del fallo queda en el log del worker y
+    el resultado se queda con un aviso que nombra la figura que falta
+    (S2.1).
+
+    Devuelve la figura (o ``None`` si falló) y el aviso del fallo (o
+    ``None`` si la figura salió bien o si el aviso no se pudo construir).
+
+    NOTA: acá **no** se avisan las figuras que faltan por diseño (el sample
+    plot del PCA con menos de dos componentes, el CIM sin variables): esas
+    ausencias son esperadas y un aviso sobre ellas enseña al usuario a
+    ignorar los avisos (S1.2.b, diferido a propósito).
     """
     try:
-        return dibujar(fitted, ruta)
+        return dibujar(fitted, ruta, dpi=dpi), None
     except Exception as exc:  # noqa: BLE001 - degradar, no tumbar el job
         logger.warning(
             "No se pudo dibujar la figura '%s': %s. El job sigue sin ella.",
@@ -1930,10 +2138,15 @@ def _figura_con_respaldo(
             exc,
             exc_info=True,
         )
-        return None
+        return None, _aviso_de_figura(nombre, exc)
 
 
-def _build_diablo_figures(fitted: _FittedDiablo, directorio: Path) -> list[Figure]:
+def _build_diablo_figures(
+    fitted: _FittedDiablo,
+    directorio: Path,
+    *,
+    dpi: int,
+) -> tuple[list[Figure], list[FigureWarning]]:
     """Genera las figuras del DIABLO y las deja en el directorio del job.
 
     Son cuatro: el **loading plot** (las variables con mayor |loading| por
@@ -1948,9 +2161,12 @@ def _build_diablo_figures(fitted: _FittedDiablo, directorio: Path) -> list[Figur
     aviso en el log y el trabajo sigue con las demás. El heatmap y la red
     además pueden faltar sin error: cuando el modelo no tiene datos para
     dibujarlos.
+
+    Devuelve las figuras que salieron y los avisos de las que no (S2.1):
+    el aviso nombra la figura y el job sigue completo.
     """
     if not fitted.blocks:
-        return []
+        return [], []
 
     dibujadores = (
         (NOMBRE_FIGURA_BIOMARKERS, _figura_biomarkers),
@@ -1960,17 +2176,21 @@ def _build_diablo_figures(fitted: _FittedDiablo, directorio: Path) -> list[Figur
     )
 
     figuras: list[Figure] = []
+    avisos: list[FigureWarning] = []
     for nombre, dibujar in dibujadores:
-        figura = _figura_con_respaldo(
+        figura, aviso = _figura_con_respaldo(
             nombre,
             dibujar,
             fitted,
             directorio / f"{nombre}.png",
+            dpi=dpi,
         )
         if figura is not None:
             figuras.append(figura)
+        if aviso is not None:
+            avisos.append(aviso)
 
-    return figuras
+    return figuras, avisos
 
 
 def _build_result(
@@ -1981,6 +2201,7 @@ def _build_result(
     bloques: list[_LoadedBlock] | None = None,
     target: TargetSpec | None = None,
     paleta_efectiva: dict[str, Any] | None = None,
+    dpi: int,
 ) -> ModelResult:
     """Construye el resultado serializable a partir de los ajustes PCA."""
     scores: dict[str, list[list[float]]] = {}
@@ -2020,6 +2241,7 @@ def _build_result(
     provenance = Provenance(
         pythomics_version=_pythomics_version(),
         seed=effective_seed,
+        figura_dpi=dpi,
         params={
             "model_type": "PCA",
             "estimator": "NipalsPCA",
@@ -2057,6 +2279,12 @@ def run_job(spec: JobSpec) -> None:
     """Ejecuta el trabajo descrito por la especificación."""
     progress_path = Path(spec.paths.progress)
     result_path = Path(spec.paths.result)
+
+    # La resolución de las figuras se resuelve **una sola vez por corrida**:
+    # si el valor del entorno no sirve, el aviso sale una vez (no una vez
+    # por figura) y todas las figuras de la corrida salen con la misma
+    # resolución (S1.4).
+    dpi = _resolver_dpi_figura()
 
     _write_progress(progress_path, "queued")
 
@@ -2099,10 +2327,15 @@ def run_job(spec: JobSpec) -> None:
             n_components=spec.model.n_components,
             bloques=aligned,
             target=spec.target,
+            dpi=dpi,
         )
 
         _write_progress(progress_path, "figures")
-        result.figures = _build_diablo_figures(ajustado, result_path.parent)
+        result.figures, result.warnings = _build_diablo_figures(
+            ajustado,
+            result_path.parent,
+            dpi=dpi,
+        )
     else:
         fitted = _fit_pca(aligned, spec.model.n_components)
 
@@ -2119,6 +2352,7 @@ def run_job(spec: JobSpec) -> None:
             paleta_efectiva=_paleta_efectiva(
                 [modelo.block_name for modelo in fitted], clases, paleta
             ),
+            dpi=dpi,
         )
 
         _write_progress(progress_path, "figures")
@@ -2128,6 +2362,7 @@ def run_job(spec: JobSpec) -> None:
             hue,
             result_path.parent,
             paleta=paleta,
+            dpi=dpi,
         )
 
     # El pico de memoria se mide AL FINAL del job: las figuras (el CIM y la

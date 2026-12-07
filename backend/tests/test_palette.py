@@ -646,6 +646,7 @@ def test_la_paleta_llega_al_sample_plot_del_pca(
         "grupo",
         tmp_path / "scores_gene.png",
         colores_clase={"A": "#ff0000", "B": "#00ff00"},
+        dpi=worker.DPI_FIGURA_POR_DEFECTO,
     )
 
     assert len(espia.llamadas) == 1
@@ -683,7 +684,11 @@ def test_sin_paleta_el_sample_plot_no_cambia(
     )
 
     worker._generar_sample_plot(
-        modelo, metadata, "grupo", tmp_path / "scores_gene.png"
+        modelo,
+        metadata,
+        "grupo",
+        tmp_path / "scores_gene.png",
+        dpi=worker.DPI_FIGURA_POR_DEFECTO,
     )
 
     assert len(espia.llamadas) == 1
@@ -715,10 +720,18 @@ def test_la_paleta_llega_a_las_figuras_del_diablo(
     for nombre, espia in espias.items():
         monkeypatch.setattr(visualizaciones, nombre, espia)
 
-    worker._figura_biomarkers(ajustado, tmp_path / "biomarkers.png")
-    worker._figura_circos(ajustado, tmp_path / "circos.png")
-    worker._figura_heatmap(ajustado, tmp_path / "heatmap.png")
-    worker._figura_network(ajustado, tmp_path / "network.png")
+    worker._figura_biomarkers(
+        ajustado, tmp_path / "biomarkers.png", dpi=worker.DPI_FIGURA_POR_DEFECTO
+    )
+    worker._figura_circos(
+        ajustado, tmp_path / "circos.png", dpi=worker.DPI_FIGURA_POR_DEFECTO
+    )
+    worker._figura_heatmap(
+        ajustado, tmp_path / "heatmap.png", dpi=worker.DPI_FIGURA_POR_DEFECTO
+    )
+    worker._figura_network(
+        ajustado, tmp_path / "network.png", dpi=worker.DPI_FIGURA_POR_DEFECTO
+    )
 
     # El loading plot colorea por bloque (S6.1).
     biomarkers = espias["plot_biomarkers"].llamadas[0]["kwargs"]
@@ -764,7 +777,9 @@ def test_la_red_de_relevancia_no_recibe_colores_de_clase(
     espia = _Espia((figura, eje))
     monkeypatch.setattr(visualizaciones, "plot_network", espia)
 
-    worker._figura_network(ajustado, tmp_path / "network.png")
+    worker._figura_network(
+        ajustado, tmp_path / "network.png", dpi=worker.DPI_FIGURA_POR_DEFECTO
+    )
 
     assert len(espia.llamadas) == 1
     assert "group_colors" not in espia.llamadas[0]["kwargs"]
@@ -789,7 +804,9 @@ def test_sin_paleta_el_loading_plot_no_cambia(
     espia = _Espia((figura, eje))
     monkeypatch.setattr(visualizaciones, "plot_biomarkers", espia)
 
-    worker._figura_biomarkers(ajustado, tmp_path / "biomarkers.png")
+    worker._figura_biomarkers(
+        ajustado, tmp_path / "biomarkers.png", dpi=worker.DPI_FIGURA_POR_DEFECTO
+    )
 
     assert len(espia.llamadas) == 1
     assert espia.llamadas[0]["kwargs"]["block_colors"] is None

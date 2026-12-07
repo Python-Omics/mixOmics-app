@@ -401,6 +401,26 @@ export type Provenance = {
 };
 
 /**
+ * Aviso del análisis sobre una figura que no se pudo generar.
+ *
+ * Tiene la **misma forma** que `IngestWarning` (`code` + `message_key` +
+ * `detail`) a propósito: el backend deriva la clave de i18n del código y el
+ * renderer la resuelve contra el catálogo con una whitelist **propia**.
+ *
+ * El `detail` lleva SOLO el nombre interno de la figura (`"heatmap"`): el
+ * texto de la excepción puede traer rutas del contenedor y no es traducible,
+ * así que el renderer lo cambia por la etiqueta humana.
+ */
+export type FigureWarning = {
+  /** Código canónico del aviso (`W_*`). */
+  code: string;
+  /** Clave de i18n que el renderer resuelve (`result.warnings.*`). */
+  message_key: string;
+  /** Detalle estructurado: el nombre interno de la figura. */
+  detail?: { figure?: string };
+};
+
+/**
  * Resultado del análisis, con whitelist de serialización.
  *
  * `biomarkers` es una lista PLATA de biomarcadores (no un diccionario por
@@ -423,6 +443,14 @@ export type ModelResult = {
   /** Correlaciones entre bloques, indexadas por `"bloqueA|bloqueB"`. */
   correlations: Record<string, number[][]>;
   figures: Figure[];
+  /**
+   * Avisos del análisis: las figuras que no se pudieron generar.
+   *
+   * Es OPCIONAL a propósito: un paquete de una versión anterior no trae
+   * el campo, así que el renderer lo trata como lista vacía (y no como
+   * "no hay avisos" ni como un error).
+   */
+  warnings?: FigureWarning[];
   provenance: Provenance;
 };
 
@@ -470,6 +498,85 @@ export type ModelRequest = {
 export type FigurePayload = {
   mime: string;
   dataBase64: string;
+};
+
+// ─── Exportación de figuras al disco ────────────────────────────────────────
+
+/**
+ * Resultado de exportar UNA figura al disco (canal `file:save`).
+ *
+ * `canceled` NO es un error: el usuario cerró el diálogo nativo (S3.4).
+ * La UI no muestra ningún banner en ese caso.
+ *
+ * `renamed` dice que hubo que agregar un sufijo (`-2`, `-3`…) porque el
+ * destino ya tenía un archivo con ese nombre: nunca se pisa nada (S2.3).
+ */
+export type SaveFigureResult = {
+  ok: boolean;
+  /** El usuario canceló el diálogo: no es un error. */
+  canceled: boolean;
+  /** Ruta absoluta del archivo escrito (`null` si no se escribió). */
+  path: string | null;
+  /** Cuántos archivos se escribieron (0 o 1). */
+  written: number;
+  /** Si el archivo se renombró para no pisar uno existente. */
+  renamed: boolean;
+  /** Bytes escritos. */
+  bytes: number;
+  /** Detalle del fallo (red o escritura). */
+  error?: string;
+};
+
+/**
+ * Resultado de exportar TODAS las figuras de una corrida (canal
+ * `file:save-all`).
+ *
+ * La exportación masiva no abre un diálogo por archivo: por eso el
+ * destino nunca se pisa y los nombres que ya existen se renombran (S2.3).
+ */
+export type SaveAllFiguresResult = {
+  ok: boolean;
+  /** El usuario canceló el diálogo de carpeta: no es un error. */
+  canceled: boolean;
+  /** Carpeta de destino. */
+  directory: string | null;
+  /** Cuántos archivos se escribieron. */
+  written: number;
+  /** Si alguno se renombró para no pisar uno existente. */
+  renamed: boolean;
+  /** Rutas absolutas de los archivos escritos. */
+  files: string[];
+  /** Nombres de las figuras que no se pudieron escribir. */
+  failed: string[];
+  /** Detalle del fallo (red o escritura). */
+  error?: string;
+};
+
+/**
+ * Resultado de "mostrar en carpeta".
+ *
+ * La ruta la resuelve el proceso main desde su registro de últimas
+ * exportaciones: el renderer aporta solo el job y la figura (S3.2), así que
+ * este canal no sirve para revelar un archivo arbitrario del disco.
+ */
+export type RevealResult = {
+  ok: boolean;
+  /** Ruta que se mostró en el explorador. */
+  path?: string;
+  /** La costura de prueba (`PYTHOMICS_EXPORT_DIR`) no abre exploradores. */
+  skipped?: boolean;
+  error?: string;
+};
+
+/**
+ * Llamada a un canal de exportación, registrada por el mock de Playwright.
+ *
+ * `payload` es el payload CRUDO que recibió el canal: los tests assertan
+ * que no lleva ninguna ruta (el renderer solo manda el job y el nombre).
+ */
+export type FileCallRecord = {
+  channel: 'file:save' | 'file:save-all' | 'file:reveal';
+  payload: Record<string, unknown>;
 };
 
 // ─── UI / navegación ─────────────────────────────────────────────────────────
@@ -642,6 +749,27 @@ export interface PyxAPI {
     getFigure(jobId: string, name: string): Promise<ApiResponse<FigurePayload>>;
   };
 
+  /**
+   * Exportación de figuras al disco.
+   *
+   * El renderer NO manda rutas: solo el identificador del job y el nombre
+   * de la figura. El destino lo elige el usuario en el diálogo nativo del
+   * proceso main, y la escritura la hace ese proceso (S3.2, S3.3).
+   */
+  file: {
+    /** Exporta una figura. `name` es el nombre SIN extensión. */
+    save(jobId: string, name: string): Promise<SaveFigureResult>;
+    /** Exporta todas las figuras de la corrida a una carpeta. */
+    saveAll(jobId: string, names: string[]): Promise<SaveAllFiguresResult>;
+    /**
+     * Muestra en el explorador lo último exportado de esa figura.
+     *
+     * `name` con `'*'` revela la carpeta de la exportación masiva. Es acción
+     * del usuario: exportar NO abre el explorador por sí solo (S3.6).
+     */
+    reveal(jobId: string, name: string): Promise<RevealResult>;
+  };
+
   onBackendLog(callback: (entry: BackendLogEntry) => void): () => void;
   onBackendExit(
     callback: (info: { code: number | null; signal: string | null }) => void,
@@ -657,5 +785,10 @@ declare global {
      * Solo existe en el entorno de tests.
      */
     __apiCalls?: ApiCallRecord[];
+    /**
+     * Llamadas a los canales de exportación registradas por el mock.
+     * Solo existe en el entorno de tests.
+     */
+    __fileCalls?: FileCallRecord[];
   }
 }

@@ -1,7 +1,7 @@
 import type { IngestWarning } from '../lib/types';
 import type { FileRole, UploadedFile } from '../lib/project-state';
 import { useTranslate, type Translate } from '../i18n';
-import { CATALOG_KEYS, type MessageKey } from '../i18n/messages';
+import { resolveWarningMessageKey } from '../lib/warnings';
 import { WarningIcon } from './icons';
 
 /**
@@ -10,6 +10,9 @@ import { WarningIcon } from './icons';
  * El backend puede agregar códigos nuevos. Para no mostrar una clave cruda,
  * una clave desconocida cae en el mensaje genérico aunque esté en el
  * catálogo.
+ *
+ * Esta whitelist es SOLO de ingesta: los avisos del análisis (`result.
+ * warnings.*`) tienen la suya y viven en la pantalla de Resultados.
  */
 const SUPPORTED_INGEST_WARNING_KEYS: ReadonlySet<string> = new Set([
   'ingest.warnings.nonNumericColumns',
@@ -17,26 +20,13 @@ const SUPPORTED_INGEST_WARNING_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Resuelve la `message_key` de un warning contra el catálogo.
- *
- * Devuelve null si la clave no existe o si el renderer todavía no conoce ese
- * tipo de warning; en ambos casos la UI muestra un texto genérico.
- */
-function resolveWarningMessageKey(messageKey: string): MessageKey | null {
-  if (
-    !CATALOG_KEYS.has(messageKey) ||
-    !SUPPORTED_INGEST_WARNING_KEYS.has(messageKey)
-  ) {
-    return null;
-  }
-  return messageKey as MessageKey;
-}
-
-/**
  * Traduce un warning de ingesta sin exponer nunca su clave cruda.
  */
 function translateWarning(t: Translate, warning: IngestWarning): string {
-  const key = resolveWarningMessageKey(warning.message_key);
+  const key = resolveWarningMessageKey(
+    warning.message_key,
+    SUPPORTED_INGEST_WARNING_KEYS,
+  );
   if (!key) return t('ingest.warningGeneric');
 
   const text = t(key, {

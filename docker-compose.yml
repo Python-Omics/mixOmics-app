@@ -64,6 +64,11 @@ x-backend-build: &backend-build
 x-backend-env: &backend-env
   PYTHOMICS_API_TOKEN: "${PYTHOMICS_API_TOKEN:?falta PYTHOMICS_API_TOKEN — copiá docker/env.example a .env y poné un token (openssl rand -hex 32)}"
   PYTHOMICS_DATA_DIR: /data
+  # Resolución de las figuras. Compose solo inyecta lo que está listado acá:
+  # sin esta línea el knob no llega al contenedor y el worker cae siempre en
+  # su default (150). El `:-150` deja el valor explícito también acá para que
+  # `docker compose config` muestre con qué dpi se está corriendo.
+  PYTHOMICS_FIGURA_DPI: "${PYTHOMICS_FIGURA_DPI:-150}"
 
 # `backend/pyproject.toml` tiene `parallel = true`: coverage escribe un
 # archivo `.coverage.<host>.<pid>` POR PROCESO y los combina al reportar.

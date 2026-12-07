@@ -8,6 +8,8 @@ import type {
   Dataset,
   DatasetBlockInput,
   FigurePayload,
+  FigureWarning,
+  FileCallRecord,
   Job,
   JobError,
   ModelResult,
@@ -15,6 +17,9 @@ import type {
   PaletteSpec,
   ProgressStage,
   PyxAPI,
+  RevealResult,
+  SaveAllFiguresResult,
+  SaveFigureResult,
   TargetSpec,
   UploadResponse,
 } from './src/lib/types';
@@ -81,6 +86,29 @@ export type InstallApiMockOptions = {
   jobError?: JobError;
   /** Figura que devuelve el canal `api:file`. */
   figure?: FigurePayload;
+  /**
+   * Respuesta del canal `file:save` (exportar una figura).
+   *
+   * Por defecto devuelve una exportación exitosa. Un test de cancelación
+   * pasa `{ok: false, canceled: true, ...}`.
+   */
+  saveFigureResponse?: SaveFigureResult;
+  /**
+   * Respuesta del canal `file:save-all` (exportar todas las figuras).
+   */
+  saveAllResponse?: SaveAllFiguresResult;
+  /**
+   * Respuesta del canal `file:reveal` (mostrar en carpeta).
+   */
+  revealResponse?: RevealResult;
+  /**
+   * Avisos del resultado (`result.warnings`).
+   *
+   * Por defecto el job sano trae `warnings: []`. Un test del banner de
+   * figuras pasa acá los avisos reales (`W_FIGURE_NO_SPACE`,
+   * `W_FIGURE_RENDER_FAILED`) para construir el caso que ve el usuario.
+   */
+  jobWarnings?: FigureWarning[];
 };
 
 /**
@@ -183,6 +211,7 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
     pyxAPI: PyxAPI;
     __apiCalls?: ApiCallRecord[];
     __apiResponses?: ApiResponseRecord[];
+    __fileCalls?: FileCallRecord[];
     __fileTextCalled?: boolean;
   };
   const mockStatus = {
@@ -198,6 +227,10 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
   // costura: las compara con el contrato compartido con el backend real).
   const responses: ApiResponseRecord[] = [];
   w.__apiResponses = responses;
+  // Registro de las llamadas a los canales de exportación: los tests
+  // assertan el payload crudo (que no puede llevar rutas).
+  const fileCalls: FileCallRecord[] = [];
+  w.__fileCalls = fileCalls;
   w.__fileTextCalled = false;
 
   /**
@@ -366,6 +399,9 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
           height: 870,
         },
       ],
+      // Los avisos del análisis (las figuras que no se pudieron generar).
+      // El camino sano trae la lista vacía, nunca `null` (S3.2).
+      warnings: options.jobWarnings ?? [],
       provenance: {
         pythomics_version: '0.1.0a1',
         r_version: null,
@@ -630,6 +666,47 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
         return Promise.resolve(
           ok(200, options.figure ?? { mime: 'image/png', dataBase64: FIGURE_BASE64 }),
         );
+      },
+    },
+    // Exportación de figuras al disco. El payload crudo queda registrado
+    // para que los tests asserten que el renderer no manda rutas.
+    file: {
+      save: (jobId: string, name: string) => {
+        fileCalls.push({ channel: 'file:save', payload: { jobId, name } });
+        return Promise.resolve(
+          options.saveFigureResponse ?? {
+            ok: true,
+            canceled: false,
+            path: `/tmp/pythomics-mock/${name}.png`,
+            written: 1,
+            renamed: false,
+            bytes: 1024,
+          },
+        );
+      },
+      saveAll: (jobId: string, names: string[]) => {
+        fileCalls.push({ channel: 'file:save-all', payload: { jobId, names } });
+        return Promise.resolve(
+          options.saveAllResponse ?? {
+            ok: true,
+            canceled: false,
+            directory: '/tmp/pythomics-mock',
+            written: names.length,
+            renamed: false,
+            files: names.map((name) => `/tmp/pythomics-mock/${name}.png`),
+            failed: [],
+          },
+        );
+      },
+      /**
+       * `file:reveal`: mostrar en carpeta lo último exportado.
+       *
+       * El payload registrado tampoco lleva rutas: el mock permite assertar
+       * que la UI revela por job + figura, igual que en producción.
+       */
+      reveal: (jobId: string, name: string) => {
+        fileCalls.push({ channel: 'file:reveal', payload: { jobId, name } });
+        return Promise.resolve(options.revealResponse ?? { ok: true });
       },
     },
     onBackendLog: () => () => {},

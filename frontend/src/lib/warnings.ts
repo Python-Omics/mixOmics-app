@@ -1,0 +1,41 @@
+/**
+ * Resolución de las claves de i18n de los avisos del backend.
+ *
+ * El backend NO traduce: manda `code` + `message_key` y el renderer
+ * resuelve la clave contra el catálogo. Un backend más nuevo puede mandar
+ * una clave que este renderer todavía no conoce, así que la resolución
+ * tiene que poder FALLAR sin romper la vista (S4.4).
+ *
+ * Hay dos familias de avisos y cada una tiene su whitelist:
+ *
+ *   - `ingest.warnings.*`: los avisos de la carga de archivos (los muestra
+ *     la tarjeta de `FileDetails`);
+ *   - `result.warnings.*`: los avisos del análisis (las figuras que no se
+ *     pudieron generar; los muestra la pantalla de Resultados).
+ *
+ * Las dos whitelists están SEPARADAS a propósito: si compartieran claves,
+ * la tarjeta de avisos de la carga aceptaría avisos del análisis (y el
+ * análisis aceptaría avisos de la carga).
+ */
+
+import { CATALOG_KEYS, type MessageKey } from '../i18n/messages';
+
+/**
+ * Resuelve la `message_key` de un aviso contra el catálogo.
+ *
+ * Devuelve `null` si la clave no existe en el catálogo o si el renderer
+ * todavía no conoce ese tipo de aviso; en ambos casos la UI muestra un
+ * texto genérico en vez de la clave cruda.
+ *
+ * @param messageKey Clave que mandó el backend.
+ * @param soportadas Whitelist de la familia del aviso (ingesta o resultado).
+ */
+export function resolveWarningMessageKey(
+  messageKey: string,
+  soportadas: ReadonlySet<string>,
+): MessageKey | null {
+  if (!CATALOG_KEYS.has(messageKey) || !soportadas.has(messageKey)) {
+    return null;
+  }
+  return messageKey as MessageKey;
+}

@@ -501,7 +501,11 @@ def test_sin_mapa_el_cim_se_dibuja_como_hoy(
     espia = _Espia(_RejillaFalsa(figura))
     monkeypatch.setattr(visualizaciones, "plot_cim", espia)
 
-    worker._figura_heatmap(_ajuste_de_prueba(None), tmp_path / "heatmap.png")
+    worker._figura_heatmap(
+        _ajuste_de_prueba(None),
+        tmp_path / "heatmap.png",
+        dpi=worker.DPI_FIGURA_POR_DEFECTO,
+    )
 
     assert len(espia.llamadas) == 1
     assert espia.llamadas[0]["kwargs"] == {
@@ -539,7 +543,9 @@ def test_el_mapa_de_la_receta_llega_al_cim(
 
     paleta = PaletteSpec(cmap=CMAP_DE_PRUEBA)
     worker._figura_heatmap(
-        _ajuste_de_prueba(paleta), tmp_path / "heatmap.png"
+        _ajuste_de_prueba(paleta),
+        tmp_path / "heatmap.png",
+        dpi=worker.DPI_FIGURA_POR_DEFECTO,
     )
 
     assert len(espia.llamadas) == 1
@@ -569,8 +575,12 @@ def test_sin_colores_de_correlacion_las_figuras_no_los_reciben(
         monkeypatch.setattr(visualizaciones, nombre, espia)
 
     ajustado = _ajuste_de_prueba(None)
-    worker._figura_circos(ajustado, tmp_path / "circos.png")
-    worker._figura_network(ajustado, tmp_path / "network.png")
+    worker._figura_circos(
+        ajustado, tmp_path / "circos.png", dpi=worker.DPI_FIGURA_POR_DEFECTO
+    )
+    worker._figura_network(
+        ajustado, tmp_path / "network.png", dpi=worker.DPI_FIGURA_POR_DEFECTO
+    )
 
     for nombre, espia in espias.items():
         assert len(espia.llamadas) == 1, nombre
@@ -618,8 +628,12 @@ def test_los_colores_de_correlacion_llegan_en_orden(
 
     paleta = PaletteSpec(link_colors=LINK_COLORS_DE_PRUEBA)
     ajustado = _ajuste_de_prueba(paleta)
-    worker._figura_circos(ajustado, tmp_path / "circos.png")
-    worker._figura_network(ajustado, tmp_path / "network.png")
+    worker._figura_circos(
+        ajustado, tmp_path / "circos.png", dpi=worker.DPI_FIGURA_POR_DEFECTO
+    )
+    worker._figura_network(
+        ajustado, tmp_path / "network.png", dpi=worker.DPI_FIGURA_POR_DEFECTO
+    )
 
     for nombre, espia in espias.items():
         assert len(espia.llamadas) == 1, nombre
@@ -646,7 +660,11 @@ def test_la_red_de_relevancia_sigue_sin_recibir_colores_de_clase(
         group_colors={"A": "#00ff00"},
         link_colors=LINK_COLORS_DE_PRUEBA,
     )
-    worker._figura_network(_ajuste_de_prueba(paleta), tmp_path / "network.png")
+    worker._figura_network(
+        _ajuste_de_prueba(paleta),
+        tmp_path / "network.png",
+        dpi=worker.DPI_FIGURA_POR_DEFECTO,
+    )
 
     assert len(espia.llamadas) == 1
     assert "group_colors" not in espia.llamadas[0]["kwargs"]
@@ -767,13 +785,19 @@ def test_un_mapa_distinto_dibuja_un_png_distinto(tmp_path: Path) -> None:
     repetido = tmp_path / "spectral_repetido.png"
 
     worker._figura_heatmap(
-        _ajuste_para_dibujar(PaletteSpec(cmap="Spectral_r")), primero
+        _ajuste_para_dibujar(PaletteSpec(cmap="Spectral_r")),
+        primero,
+        dpi=worker.DPI_FIGURA_POR_DEFECTO,
     )
     worker._figura_heatmap(
-        _ajuste_para_dibujar(PaletteSpec(cmap=CMAP_DE_PRUEBA)), segundo
+        _ajuste_para_dibujar(PaletteSpec(cmap=CMAP_DE_PRUEBA)),
+        segundo,
+        dpi=worker.DPI_FIGURA_POR_DEFECTO,
     )
     worker._figura_heatmap(
-        _ajuste_para_dibujar(PaletteSpec(cmap="Spectral_r")), repetido
+        _ajuste_para_dibujar(PaletteSpec(cmap="Spectral_r")),
+        repetido,
+        dpi=worker.DPI_FIGURA_POR_DEFECTO,
     )
 
     assert primero.read_bytes().startswith(FIRMA_PNG)

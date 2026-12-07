@@ -378,6 +378,9 @@ def test_el_backend_acepta_los_cuerpos_canonicos_del_renderer(
     assert resultado["n_components"] == 2
     assert resultado["explained_variance_ratio"]
     assert resultado["provenance"]["seed"] == 42
+    # Los avisos del analisis: un job sano no tiene ninguno (la lista
+    # vacia, nunca null).
+    assert resultado["warnings"] == []
     assert {archivo["name"] for archivo in resultado["provenance"]["data_files"]} == {
         "nutrimouse_gene.csv",
         "nutrimouse_lipid.csv",

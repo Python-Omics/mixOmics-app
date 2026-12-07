@@ -371,6 +371,38 @@ class IngestWarning(BaseModel):
     )
 
 
+class FigureWarning(BaseModel):
+    """Aviso no bloqueante sobre una figura que no se pudo generar.
+
+    Tiene la **misma forma** que :class:`IngestWarning` (``code`` +
+    ``message_key`` + ``detail``) a propósito: el renderer ya sabe
+    resolver un ``message_key`` contra su catálogo y no hace falta escribir
+    ese transporte una segunda vez.
+
+    El ``detail`` lleva **solo** el nombre de la figura: el texto de la
+    excepción puede traer rutas del contenedor y no es traducible, así que
+    se queda en el log del worker.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    code: str = Field(
+        ...,
+        description="Código canónico del aviso (W_*).",
+    )
+    message_key: str = Field(
+        ...,
+        description=(
+            "Clave i18n que el renderer resuelve "
+            "(ingest.warnings.<camelCaseDelCodigo>)."
+        ),
+    )
+    detail: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Datos estructurados del aviso.",
+    )
+
+
 class BlockSummary(BaseModel):
     """Resumen de un bloque ingerido que vuelve al renderer.
 
@@ -927,6 +959,17 @@ class Provenance(BaseModel):
         ...,
         description="Semilla efectiva del análisis (RB-6): la pedida o la generada.",
     )
+    figura_dpi: int = Field(
+        default=150,
+        description=(
+            "Resolución (dpi) efectiva con la que se guardaron las figuras "
+            "de la corrida (S1.7, RB-7). La resuelve el worker desde "
+            "PYTHOMICS_FIGURA_DPI y queda registrada acá. El default "
+            "reproduce el del worker (app.worker.DPI_FIGURA_POR_DEFECTO) "
+            "para que los resultados guardados antes de que existiera el "
+            "campo sigan validando."
+        ),
+    )
     peak_rss_mb: float | None = Field(
         default=None,
         description=(
@@ -1026,6 +1069,14 @@ class ModelResult(BaseModel):
     figures: list[Figure] = Field(
         default_factory=list,
         description="Figuras generadas, con su ruta dentro del directorio del job.",
+    )
+    warnings: list[FigureWarning] = Field(
+        default_factory=list,
+        description=(
+            "Avisos no bloqueantes del análisis: las figuras que no se "
+            "pudieron generar (S1). Un job sin fallos trae la lista vacía, "
+            "nunca null."
+        ),
     )
     provenance: Provenance = Field(
         ...,

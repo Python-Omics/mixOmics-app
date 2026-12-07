@@ -248,7 +248,7 @@
       ]
     },
     "job": {
-      "descripcion": "Job terminado (GET /v1/jobs/{id}/). Son los campos que el renderer lee.",
+      "descripcion": "Job terminado (GET /v1/jobs/{id}/). Son los campos que el renderer lee. 'result.warnings' trae los avisos del analisis (las figuras que no se pudieron generar): es una lista vacia cuando no hubo ninguno.",
       "match": [{ "method": "GET", "path": "/v1/jobs/*/" }],
       "filtro": { "campo": "status", "valores": ["completed"] },
       "fields": [
@@ -301,6 +301,14 @@
         { "path": "result.figures[].path", "kind": "string" },
         { "path": "result.figures[].width", "kind": "integer", "nullable": true },
         { "path": "result.figures[].height", "kind": "integer", "nullable": true },
+        { "path": "result.warnings", "kind": "array" },
+        {
+          "path": "result.warnings[].code",
+          "kind": "enum",
+          "values": ["W_FIGURE_RENDER_FAILED", "W_FIGURE_NO_SPACE"]
+        },
+        { "path": "result.warnings[].message_key", "kind": "string" },
+        { "path": "result.warnings[].detail", "kind": "object" },
         { "path": "result.provenance", "kind": "object" },
         { "path": "result.provenance.pythomics_version", "kind": "string" },
         { "path": "result.provenance.seed", "kind": "integer" },

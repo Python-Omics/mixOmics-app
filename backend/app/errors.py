@@ -19,11 +19,13 @@ clave, sin escribirla a mano. Para agregar un código nuevo basta con
 declararlo en :class:`ErrorCode`; la clave de i18n y el estado HTTP se
 resuelven solos.
 
-Los avisos de ingesta no son errores y no tienen estado HTTP. Usan códigos
-propios en :class:`WarningCode` y la clave
-``ingest.warnings.<camelCaseDelCodigo>``. Viajan en
-``IngestResponse.warnings`` y el renderer los traduce con el ``message_key``
-que acompaña a cada aviso.
+Los avisos no son errores y no tienen estado HTTP. Usan códigos propios en
+:class:`WarningCode` y la clave ``ingest.warnings.<camelCaseDelCodigo>``.
+Viajan en dos lugares, con la misma forma (``code`` + ``message_key`` +
+``detail``): ``IngestResponse.warnings`` (lo que la ingesta detectó al leer
+un bloque) y ``ModelResult.warnings`` (las figuras que no se pudieron
+generar). El renderer los traduce con el ``message_key`` que acompaña a cada
+aviso.
 """
 
 from enum import StrEnum
@@ -113,16 +115,28 @@ class ErrorCode(StrEnum):
 
 
 class WarningCode(StrEnum):
-    """Códigos de avisos de ingesta que no interrumpen la carga.
+    """Códigos de avisos que no interrumpen el trabajo.
 
     A diferencia de :class:`ErrorCode`, estos avisos no tienen estado HTTP.
-    Se incluyen en ``IngestResponse.warnings``; cada uno lleva su
-    ``message_key`` derivado con :func:`derive_warning_message_key` para que
-    el renderer lo traduzca.
+    Aparecen en dos lugares, con la misma forma (``code`` + ``message_key`` +
+    ``detail``):
+
+    * ``IngestResponse.warnings``: lo que la ingesta detectó al leer un
+      bloque (columnas no numéricas, codificación reparada);
+    * ``ModelResult.warnings``: lo que el análisis no pudo hacer sin tumbar
+      el job (una figura que no se pudo dibujar).
+
+    Cada uno lleva su ``message_key`` derivado con
+    :func:`derive_warning_message_key` para que el renderer lo traduzca.
     """
 
+    # Ingesta
     W_NON_NUMERIC_COLUMNS = "W_NON_NUMERIC_COLUMNS"
     W_ENCODING_REPAIRED = "W_ENCODING_REPAIRED"
+
+    # Figuras que no se pudieron generar (S1.2)
+    W_FIGURE_RENDER_FAILED = "W_FIGURE_RENDER_FAILED"
+    W_FIGURE_NO_SPACE = "W_FIGURE_NO_SPACE"
 
 
 #: Estado HTTP de cada código, según la columna HTTP de §5.4.
@@ -181,23 +195,45 @@ MESSAGE_KEY_BY_CODE: dict[ErrorCode, str] = {
 }
 
 
+#: Avisos que nacen en el análisis (figuras), no en la carga de archivos.
+#:
+#: Existen para que el namespace de i18n se decida por el **código** y no por el
+#: llamador: así es imposible que un aviso de figura salga con clave de ingesta,
+#: y que la whitelist de avisos de ingesta del renderer lo acepte por error.
+CODIGOS_DE_AVISO_FIGURA: frozenset[str] = frozenset(
+    {
+        WarningCode.W_FIGURE_RENDER_FAILED.value,
+        WarningCode.W_FIGURE_NO_SPACE.value,
+    }
+)
+
+
 def derive_warning_message_key(code: WarningCode | str) -> str:
-    """Deriva la clave de i18n de un aviso de ingesta.
+    """Deriva la clave de i18n de un aviso.
 
-    Regla: se quita el prefijo ``W_``, se pasa el resto a minúsculas y se
-    une en camelCase; la clave final es ``ingest.warnings.<camelCase>``.
+    Regla: se quita el prefijo ``W_``, se pasa el resto a minúsculas y se une en
+    camelCase. El **namespace depende de la familia del código**, no de quien
+    llama.
 
-    Ejemplos: ``W_NON_NUMERIC_COLUMNS`` →
-    ``ingest.warnings.nonNumericColumns`` y ``W_ENCODING_REPAIRED`` →
-    ``ingest.warnings.encodingRepaired``.
+    - Avisos de ingesta → ``ingest.warnings.<camelCase>`` (nacen de la carga de
+      archivos y los muestra ``FileDetails``). Ejemplos:
+      ``W_NON_NUMERIC_COLUMNS`` → ``ingest.warnings.nonNumericColumns``,
+      ``W_ENCODING_REPAIRED`` → ``ingest.warnings.encodingRepaired``.
+    - Avisos de figuras → ``result.warnings.<camelCase>`` (nacen del análisis y
+      los muestra la pantalla de Resultados). Ejemplos:
+      ``W_FIGURE_NO_SPACE`` → ``result.warnings.figureNoSpace``,
+      ``W_FIGURE_RENDER_FAILED`` → ``result.warnings.figureRenderFailed``.
     """
     codigo = code.value if isinstance(code, WarningCode) else code
+    prefijo = (
+        "result.warnings" if codigo in CODIGOS_DE_AVISO_FIGURA else "ingest.warnings"
+    )
     sufijo = codigo.removeprefix("W_")
     partes = [parte for parte in sufijo.lower().split("_") if parte]
     if not partes:
         raise ValueError(f"No se puede derivar la clave de i18n del aviso {code!r}.")
     camel = partes[0] + "".join(parte.capitalize() for parte in partes[1:])
-    return f"ingest.warnings.{camel}"
+    return f"{prefijo}.{camel}"
 
 
 #: Clave de i18n de cada aviso, derivada de forma determinística.

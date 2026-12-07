@@ -3,9 +3,7 @@
   "app.splashTagline": "Análisis multi-ómico",
   "app.skipToContent": "Saltar al contenido principal",
   "app.mainContent": "Contenido principal",
-
   "common.error": "Ocurrió un error.",
-
   "home.settings": "Configuración",
   "home.openSettings": "Abrir configuración",
   "home.tagline": "Análisis multi-ómico local para biólogos sin programación",
@@ -17,7 +15,6 @@
   "home.roadmap.docs": "¿Tutorial y documentación?",
   "home.roadmap.report": "¿Reportar un problema?",
   "home.roadmap.github": "¿Enlace a la organización con repositorio de app y librería core?",
-
   "nav.subtitle": "Análisis multi-ómico · POC v0.1.0",
   "nav.stepsLabel": "Pasos del flujo",
   "nav.load": "Cargar datos",
@@ -26,7 +23,6 @@
   "nav.settings": "Configuración",
   "nav.openSettings": "Abrir configuración",
   "nav.goHome": "Ir a Inicio",
-
   "topbar.step.load": "Paso 1 · Cargar datos",
   "topbar.step.configure": "Paso 2 · Configurar modelo",
   "topbar.step.results": "Paso 3 · Resultados",
@@ -34,7 +30,6 @@
   "topbar.datasetsLabel": "Probar con dataset de ejemplo",
   "topbar.tutorial": "Tutorial",
   "topbar.tutorialLabel": "Abrir tutorial",
-
   "settings.title": "Configuración",
   "settings.sectionsLabel": "Secciones de configuración",
   "settings.sectionsHeading": "Secciones",
@@ -44,11 +39,9 @@
   "settings.closeLabel": "Cerrar configuración",
   "settings.themeHeading": "Tema de colores",
   "settings.languageHeading": "Idioma",
-
   "theme.groupLabel": "Tema de colores · {count, plural, one {# disponible} other {# disponibles}}",
   "theme.active": "Activo",
   "theme.cvdBadge": "Apto daltonismo",
-
   "tutorial.title": "Tutorial",
   "tutorial.closeLabel": "Cerrar tutorial",
   "tutorial.close": "Cerrar",
@@ -66,7 +59,6 @@
   "tutorial.moreInfo": "Más información",
   "tutorial.moreInfoBody": "Para conocer en detalle los modelos estadísticos, sus parámetros y supuestos, así como las distintas visualizaciones, puedes consultar la documentación oficial de la librería <code>mixOmics</code>:",
   "tutorial.docsLink": "Documentación oficial de mixOmics",
-
   "datasets.title": "Probar con dataset de ejemplo",
   "datasets.subtitle": "Datasets reales de <code>mixOmics</code> pre-empaquetados. Listos para usarse.",
   "datasets.closeLabel": "Cerrar datasets de ejemplo",
@@ -82,7 +74,6 @@
   "datasets.footerNote": "El botón <strong>Cargar</strong> trae todos los bloques del dataset. Para multi-bloque (DIABLO) el set completo ya queda listo.",
   "datasets.howTo": "¿Cómo usar? →",
   "datasets.howToLabel": "Abrir el tutorial: ¿cómo usar?",
-
   "load.title": "Cargar datos ómicos",
   "load.description": "Sube uno o más archivos <code>.csv</code> o <code>.tsv</code> con tus matrices (expresión, proteómica, metabolómica o variables clínicas). Filas = muestras, columnas = variables.",
   "load.filesCount": "{count, plural, one {# archivo cargado} other {# archivos cargados}}",
@@ -93,7 +84,6 @@
   "load.removeWarn": "Se quitó {filename} de la lista, pero el backend no confirmó la eliminación: {detail}",
   "load.removeUnreachable": "Se quitó {filename} de la lista, pero no se pudo contactar el backend: {detail}",
   "load.next": "Siguiente →",
-
   "ingest.summaryTitle": "Resumen de ingesta",
   "ingest.dimensions": "{samples} muestras × {variables} variables",
   "ingest.sampleIdColumn": "Columna de ID de muestra: {column}",
@@ -105,7 +95,6 @@
   "ingest.warningGeneric": "El backend informó una advertencia durante la carga.",
   "ingest.warnings.nonNumericColumns": "Se detectaron columnas no numéricas: {columns}.",
   "ingest.warnings.encodingRepaired": "Se corrigió la codificación del archivo.",
-
   "errors.fileExtension": "Solo se aceptan archivos .csv o .tsv.",
   "errors.emptyFile": "El archivo {file} está vacío.",
   "errors.malformedFile": "El archivo {file} tiene filas que no coinciden con el encabezado. Revisa el separador y los valores con coma decimal.",
@@ -130,7 +119,6 @@
   "errors.unexpected": "Ocurrió un error inesperado en el backend.",
   "errors.notImplemented": "Esta función todavía no está disponible.",
   "errors.unauthorized": "No se pudo verificar la solicitud. Reinicia la aplicación e inténtalo de nuevo.",
-
   "configure.title": "Configurar modelo",
   "configure.description": "Elige el tipo de análisis multivariado y sus parámetros. La nomenclatura científica se mantiene en inglés (PCA, DIABLO…).",
   "configure.datasetTitle": "Dataset",
@@ -158,7 +146,6 @@
   "configure.back": "← Volver",
   "configure.run": "Ejecutar análisis →",
   "configure.running": "Ejecutando…",
-
   "job.progressLabel": "Progreso del análisis",
   "job.stage.queued": "En cola",
   "job.stage.load": "Cargando datos",
@@ -167,7 +154,6 @@
   "job.stage.fit": "Ajustando el modelo",
   "job.stage.transform": "Transformando",
   "job.stage.figures": "Generando figuras",
-
   "results.title": "Resultados del análisis",
   "results.summaryModel": "Modelo:",
   "results.summaryComponents": "componentes:",
@@ -196,6 +182,29 @@
   "results.figureDimensions": "{width} × {height} px",
   "results.figureLoading": "Cargando la figura…",
   "results.figureError": "No se pudo cargar la figura.",
+  "result.warnings.figureRenderFailed": "{count, plural, one {# figura no se pudo generar} other {# figuras no se pudieron generar}}: {figures}. El análisis está completo; puedes volver a ejecutarlo.",
+  "result.warnings.figureNoSpace": "{count, plural, one {No alcanzó el espacio en disco para generar # figura} other {No alcanzó el espacio en disco para generar # figuras}}: {figures}. Libera lugar y vuelve a ejecutar el análisis.",
+  "results.warningsTitle": "Figuras que no se pudieron generar",
+  "results.warningGeneric": "El backend informó un aviso durante el análisis: {figures}.",
+  "results.warningGenericNoFigure": "{count, plural, one {El backend informó un aviso durante el análisis sobre una figura} other {El backend informó un aviso durante el análisis sobre # figuras}}.",
+  "results.figureExport": "Exportar",
+  "results.figureExportLabel": "Exportar {kind}",
+  "results.exportMenuLabel": "Formatos de exportación de {kind}",
+  "results.exportFormatPng": "PNG",
+  "results.exportFormatPdf": "PDF (de la figura, próximamente)",
+  "results.exportFormatSvg": "SVG (de la figura, próximamente)",
+  "results.exportDone": "Figura exportada en {path}.",
+  "results.exportDoneRenamed": "Figura exportada en {path} (el nombre ya existía, así que se renombró).",
+  "results.exportError": "No se pudo exportar la figura: {detail}",
+  "results.exportAll": "Exportar todas",
+  "results.exportAllRunning": "Exportando…",
+  "results.exportAllLabel": "Exportar todas las figuras del análisis",
+  "results.revealInFolder": "Mostrar en carpeta",
+  "results.revealFigureLabel": "Mostrar {kind} en el explorador de archivos",
+  "results.revealFolderLabel": "Mostrar la carpeta de exportación en el explorador de archivos",
+  "results.exportAllDone": "{count, plural, one {# figura exportada} other {# figuras exportadas}} en {folder}.",
+  "results.exportAllDoneRenamed": "{count, plural, one {# figura exportada} other {# figuras exportadas}} en {folder}. Los nombres que ya existían se renombraron.",
+  "results.exportAllError": "No se pudieron exportar todas las figuras: {detail}",
   "results.varianceTitle": "Varianza explicada",
   "results.provenanceTitle": "Trazabilidad",
   "results.provenanceSeed": "Semilla",
@@ -203,7 +212,6 @@
   "results.provenancePeakMemoryValue": "{mb, number} MB",
   "results.provenanceVersions": "Versiones",
   "results.provenanceFiles": "Archivos del análisis",
-
   "file.listLabel": "Archivos cargados",
   "file.removeLabel": "Quitar {filename}",
   "file.dropLabel": "Arrastra archivos CSV o TSV, o haz clic para elegirlos",
@@ -213,10 +221,8 @@
   "file.pathUnavailable": "No se pudo obtener la ruta de \"{filename}\".",
   "file.unsupportedFormat": "Formato no soportado: \"{filename}\". Solo se aceptan .csv o .tsv.",
   "file.emptyFile": "\"{filename}\" está vacío.",
-
   "preview.dimensions": "{rows} filas × {cols} columnas",
   "preview.moreColumns": "+{count} más",
-
   "model.formLabel": "Configuración del modelo",
   "model.typeLabel": "Tipo de modelo",
   "model.componentsLabel": "Nº de componentes",
@@ -230,7 +236,6 @@
   "model.invalidMissing": "Faltan datos para ejecutar el análisis.",
   "model.invalidComponents": "Nº de componentes debe estar entre 1 y 10.",
   "model.invalidNoTarget": "Elige la variable de clase: es obligatoria para DIABLO.",
-
   "palette.title": "Paleta de las figuras",
   "palette.description": "Elige el color de cada bloque ómico y de cada clase de la variable objetivo. La paleta se guarda en la receta y se aplica a todas las figuras del análisis.",
   "palette.presetLegend": "Paletas predefinidas",
@@ -249,7 +254,6 @@
   "palette.save": "Guardar paleta",
   "palette.saving": "Guardando…",
   "palette.saved": "Paleta guardada en la receta.",
-
   "biomarkers.title": "Biomarcadores seleccionados",
   "biomarkers.count": "{count, plural, one {# variable con loading significativo.} other {# variables con loading significativo.}}",
   "biomarkers.variableHeader": "Variable",
@@ -258,7 +262,6 @@
   "biomarkers.loadingHeader": "Loading",
   "biomarkers.stabilityHeader": "Estabilidad",
   "biomarkers.component": "comp {component}",
-
   "exampleDataset.nutrimouse.description": "40 ratones con expresión génica + lipidómica. Clasificados por genotipo (Wild-type / PPARα) y dieta (Cocoa butter / Sunflower oil).",
   "exampleDataset.srbct.description": "63 tumores pediátricos (Small Round Blue Cell Tumors): 4 clases (Ewing sarcoma, neuroblastoma,etc.) con 2308 genes.",
   "exampleDataset.breast_TCGA.description": "150 muestras de cáncer de mama con 3 ómicas (miRNA, mRNA, proteína). 4 subtipos moleculares. Caso del Avance para DIABLO."

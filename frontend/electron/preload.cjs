@@ -85,6 +85,49 @@ contextBridge.exposeInMainWorld('pyxAPI', {
       ipcRenderer.invoke('api:file', { jobId, name }),
   },
 
+  // --- Exportación de figuras al disco ---
+  //
+  // El renderer NO manda rutas: solo el identificador del job y el nombre
+  // de la figura. El destino lo elige el usuario en el diálogo nativo del
+  // proceso main, y los bytes los baja y escribe ese mismo proceso (S3.2).
+  file: {
+    /**
+     * Exporta una figura. `name` es el nombre SIN extensión: la extensión
+     * sale del `content-type` de la respuesta del backend (S4.2).
+     *
+     * @param {string} jobId
+     * @param {string} name
+     * @returns {Promise<{ok: boolean, canceled: boolean, path: string|null, written: number, renamed: boolean, bytes: number, error?: string}>}
+     */
+    save: (jobId, name) =>
+      ipcRenderer.invoke('file:save', { jobId, name }),
+
+    /**
+     * Exporta todas las figuras de la corrida a una carpeta.
+     *
+     * @param {string} jobId
+     * @param {string[]} names - Nombres de las figuras (sin extensión).
+     * @returns {Promise<{ok: boolean, canceled: boolean, directory: string|null, written: number, renamed: boolean, files: string[], failed: string[], error?: string}>}
+     */
+    saveAll: (jobId, names) =>
+      ipcRenderer.invoke('file:save-all', { jobId, names }),
+
+    /**
+     * Muestra en el explorador lo último exportado de esa figura.
+     *
+     * `name` con '*' revela la carpeta de la exportación masiva.
+     * El renderer no manda ninguna ruta: el proceso main resuelve el destino
+     * desde su propio registro (S3.2). Es accion del usuario: exportar no abre
+     * el explorador por si solo (S3.6).
+     *
+     * @param {string} jobId
+     * @param {string} name
+     * @returns {Promise<{ok: boolean, path?: string, skipped?: boolean, error?: string}>}
+     */
+    reveal: (jobId, name) =>
+      ipcRenderer.invoke('file:reveal', { jobId, name }),
+  },
+
   // --- Streams del subproceso ---
   onBackendLog: (callback) => {
     const listener = (_event, entry) => callback(entry);

@@ -246,6 +246,40 @@ El loading plot y el círculo sí usan la API de DIABLO/PLS
 | Sin variable de clase | El frame de metadatos va vacío, pero con **una fila por muestra**: la biblioteca concatena los scores con los metadatos, y un número de filas distinto deja filas en blanco en el gráfico |
 | Un solo componente | El sample plot del PCA es bidimensional: con un solo componente no se genera figura (queda avisado en el `worker.log`) y el resultado del análisis no se pierde. El DIABLO sí dibuja sus dos figuras con un solo componente |
 | Colores | Los colores salen de la receta: ver [Paleta de las figuras](#paleta-de-las-figuras). Sin paleta, cada figura usa su default de siempre |
+| Resolución | Las figuras se guardan con `bbox_inches="tight"` (el margen vacío alrededor del dibujo no se guarda) y con el **dpi** que resuelve la app: **150** por defecto. El knob es la variable de entorno `PYTHOMICS_FIGURA_DPI`, que acepta un entero entre **72 y 600**. Un valor inválido (basura, 0, negativo o fuera de rango) **no** tumba el análisis: el worker avisa **una sola vez** en el `worker.log` y usa el default. El dpi se resuelve **una vez por corrida**: todas las figuras de un mismo job salen con la misma resolución |
+| Trazabilidad de la resolución | El dpi **efectivo** de la corrida queda en `provenance.figura_dpi` (RB-7): es el valor del entorno cuando era válido, y el default cuando no lo era |
+
+Por qué 150 y no 100 (el default de matplotlib) ni 300: el panel del renderer
+muestra la figura en una columna de ~700 px CSS, y una pantalla 2x (Retina)
+pide 1400 px de dispositivo. Una figura de 969 px (a 100 dpi) se ve estirada;
+a 150 dpi la misma figura mide ~1454 px, o sea que es **nativa** en la
+pantalla. Los 300 dpi son el objetivo de **impresión**, no de pantalla:
+triplican el peso del archivo (~6 MB por figura de círculos) sin ganar nada
+en un monitor.
+
+El formato sigue siendo **PNG**: el vector (SVG/PDF) es otra unidad y no
+está autorizada (S2.1).
+
+### Avisos: cuando una figura no se pudo dibujar
+
+En la ruta del **DIABLO**, cada figura se dibuja con respaldo
+(`worker.py: _figura_con_respaldo`): si una falla, el job **sigue** y el
+resultado sale con las figuras que sí se pudieron. Ese diseño es deliberado
+(perder una figura es preferible a perder el análisis), pero sin aviso dejaba
+al usuario con "3 figuras" sin poder distinguirlo de "este análisis produce 3
+figuras".
+
+| Concepto | Detalle |
+|----------|---------|
+| Dónde vive | `result.warnings`: una lista de `{code, message_key, detail}`. Job sano: `[]` (nunca `null`) |
+| `W_FIGURE_RENDER_FAILED` | La figura levantó una excepción genérica al dibujarse. `message_key`: `result.warnings.figureRenderFailed` |
+| `W_FIGURE_NO_SPACE` | La cadena de la excepción contiene un `OSError` con `errno == ENOSPC`. Se separa a propósito porque la acción es distinta: hay que liberar espacio, no reintentar tal cual. `message_key`: `result.warnings.figureNoSpace` |
+| `detail` | Solo `{"figure": "heatmap"}`. El texto de la excepción **no** viaja al resultado: puede traer rutas del contenedor y no es traducible. El detalle crudo queda en `worker.log` |
+| El aviso no puede tumbar el job | Construir el `FigureWarning` está envuelto en su propio `except`: si el aviso falla, se loguea y se omite |
+| Namespace de las claves | `derive_warning_message_key` elige el prefijo **por el código**: `ingest.warnings.*` para avisos de carga y `result.warnings.*` para avisos del análisis. No es un argumento del llamador, para que nadie cruce las dos familias |
+| Qué **no** se avisa | Las figuras que faltan **por diseño** (sample plot del PCA con un solo componente; CIM sin variables seleccionadas). Son ausencias esperadas; mezclarlas con fallos entrenaría para ignorar los avisos |
+| Ruta del PCA | No tiene respaldo: si una figura del PCA falla, el job queda `failed` con `E_ANALYSIS_FAILED`. No se cambió esa semántica |
+| Contrato | `backend/tests/contract.json` exige la **forma** de `result.warnings` en `responses.job`, no su presencia |
 
 ---
 

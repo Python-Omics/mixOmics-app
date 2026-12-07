@@ -121,6 +121,172 @@ function nombreFiguraSeguro(valor) {
   return /^[A-Za-z0-9._-]+$/.test(valor);
 }
 
+/**
+ * Extensión de archivo según el `content-type` de la respuesta.
+ *
+ * La extensión NO se hardcodea: sale del mime que sirve el backend. Hoy
+ * el backend solo genera PNG, así que el resultado es `.png`, pero si
+ * mañana sirve SVG o PDF el botón no cambia de forma (S4.2).
+ */
+const EXTENSION_POR_MIME = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/svg+xml': 'svg',
+  'application/pdf': 'pdf',
+};
+
+/** Filtros del diálogo nativo, por extensión. */
+const FILTRO_POR_EXTENSION = {
+  png: { name: 'PNG', extensions: ['png'] },
+  jpg: { name: 'JPEG', extensions: ['jpg', 'jpeg'] },
+  svg: { name: 'SVG', extensions: ['svg'] },
+  pdf: { name: 'PDF', extensions: ['pdf'] },
+};
+
+/**
+ * Extensión que corresponde a un mime.
+ *
+ * @param {string} mime
+ * @returns {string}
+ */
+function extensionDesdeMime(mime) {
+  const base = String(mime || '').split(';')[0].trim().toLowerCase();
+  return EXTENSION_POR_MIME[base] || 'png';
+}
+
+/**
+ * Filtro del diálogo de guardado para una extensión.
+ *
+ * @param {string} extension
+ * @returns {{name: string, extensions: string[]}}
+ */
+function filtroDesdeExtension(extension) {
+  return FILTRO_POR_EXTENSION[extension] || FILTRO_POR_EXTENSION.png;
+}
+
+/**
+ * Directorio de exportación de las pruebas (`PYTHOMICS_EXPORT_DIR`).
+ *
+ * Es la costura que hace falta para probar el camino crítico (S6.1):
+ * con la variable setiada NO se abre ningún diálogo nativo y la figura
+ * se escribe en ese directorio. Sin ella (producción) el destino lo
+ * elige el usuario en el diálogo.
+ *
+ * En el contenedor del smoke no hay xdg-desktop-portal: abrir el diálogo
+ * ahí cuelga. Por eso la costura existe.
+ *
+ * @returns {string|null}
+ */
+function directorioExportacion() {
+  const dir = process.env.PYTHOMICS_EXPORT_DIR;
+  if (typeof dir !== 'string') return null;
+  const limpio = dir.trim();
+  return limpio ? path.resolve(limpio) : null;
+}
+
+/**
+ * Devuelve una ruta que NO pisa un archivo existente.
+ *
+ * Si el destino ya existe, se agrega el sufijo `-2`, `-3`… (S2.3): la
+ * exportación nunca sobrescribe en silencio, así que la corrida de hoy no
+ * borra la de la semana pasada.
+ *
+ * @param {string} ruta
+ * @returns {{ruta: string, renombrada: boolean}|null} - null si no hay
+ *   ningún nombre libre.
+ */
+function rutaLibre(ruta) {
+  if (!fs.existsSync(ruta)) return { ruta, renombrada: false };
+  const dir = path.dirname(ruta);
+  const extension = path.extname(ruta);
+  const base = path.basename(ruta, extension);
+  for (let intento = 2; intento < 1000; intento += 1) {
+    const candidata = path.join(dir, `${base}-${intento}${extension}`);
+    if (!fs.existsSync(candidata)) {
+      return { ruta: candidata, renombrada: true };
+    }
+  }
+  return null;
+}
+
+/**
+ * Baja los bytes de una figura del backend, con el token compartido.
+ *
+ * Los bytes los baja el proceso main: no se reenvía base64 del renderer
+ * al main y al revés (un circos son ~2 MB, y son dos viajes por IPC).
+ *
+ * @param {string} jobId
+ * @param {string} name
+ * @returns {Promise<{buffer: Buffer, contentType: string}>}
+ */
+async function bajarFigura(jobId, name) {
+  const url =
+    `${BACKEND_URL}/v1/files/` +
+    `${encodeURIComponent(jobId)}/${encodeURIComponent(name)}.png`;
+  const res = await fetch(url, {
+    headers: { 'X-Pythomics-Token': API_TOKEN },
+  });
+  if (!res.ok) {
+    const detalle = await res.text().catch(() => '');
+    throw new Error(
+      `el backend respondió ${res.status}` +
+        (detalle ? `: ${detalle.slice(0, 200)}` : ''),
+    );
+  }
+  const contentType = res.headers.get('content-type') || 'image/png';
+  const buffer = Buffer.from(await res.arrayBuffer());
+  return { buffer, contentType };
+}
+
+/**
+ * Muestra el archivo en el gestor de archivos del sistema (S3.6).
+ *
+ * En la costura de prueba no hay gestor de archivos (el contenedor del
+ * smoke no tiene xdg-desktop-portal): la acción se omite.
+ *
+ * @param {string} ruta
+ */
+/**
+ * Registro de los últimos destinos exportados.
+ *
+ * Existe para que "mostrar en carpeta" sea una acción del usuario sin que el
+ * renderer tenga que mandar una ruta (S3.2): el camino lo conoce solo el main
+ * process. Sin este registro, revelar exigiría que el renderer aporte una
+ * ruta — y eso sería un primitivo para mostrar cualquier archivo del disco.
+ *
+ * Acotado: sin límite, cualquier cantidad de jobs acumularía entradas de por
+ * vida.
+ */
+const ultimosDestinos = new Map();
+const DESTINOS_MAXIMOS = 32;
+
+function claveDestino(jobId, name) {
+  return `${jobId}/${name}`;
+}
+
+/**
+ * Guarda el último destino de una exportación.
+ *
+ * @param {string} clave
+ * @param {string} ruta
+ */
+function registrarDestino(clave, ruta) {
+  if (ultimosDestinos.size >= DESTINOS_MAXIMOS && !ultimosDestinos.has(clave)) {
+    // Map conserva el orden de inserción: la primera es la más vieja.
+    ultimosDestinos.delete(ultimosDestinos.keys().next().value);
+  }
+  ultimosDestinos.set(clave, ruta);
+}
+
+function mostrarEnCarpeta(ruta) {
+  if (directorioExportacion()) return;
+  try {
+    shell.showItemInFolder(ruta);
+  } catch (err) {
+    console.error('[main] no se pudo mostrar la carpeta:', err.message);
+  }
+}
+
 // Esquema propio para servir el bundle de producción.
 //
 // Por qué no file:// — con loadFile() el documento tiene origen opaco ('null'),
@@ -445,14 +611,21 @@ async function checkFigureRoundTrip() {
  * @param {Record<string, string>} headers
  * @param {string | null} idReceta
  * @param {string | null} jobId
+ * @param {string[]} [archivos] - Nombres de los archivos subidos.
  * @returns {Promise<void>}
  */
-async function limpiarPrueba(base, headers, idReceta, jobId) {
+async function limpiarPrueba(base, headers, idReceta, jobId, archivos) {
+  const nombres = archivos && archivos.length > 0 ? archivos : ['bloque.csv'];
   try {
-    await fetch(`${base}/v1/archivos/?nombre_archivo=bloque.csv`, {
-      method: 'DELETE',
-      headers,
-    });
+    for (const nombre of nombres) {
+      await fetch(
+        `${base}/v1/archivos/?nombre_archivo=${encodeURIComponent(nombre)}`,
+        {
+          method: 'DELETE',
+          headers,
+        },
+      );
+    }
     if (idReceta) {
       await fetch(`${base}/v1/datasets/${idReceta}/`, {
         method: 'DELETE',
@@ -467,6 +640,395 @@ async function limpiarPrueba(base, headers, idReceta, jobId) {
     }
   } catch (err) {
     console.error('[smoke] no se pudo limpiar la prueba:', err.message);
+  }
+}
+
+/**
+ * Sube un bloque CSV al backend (multipart/form-data).
+ *
+ * @param {string} base
+ * @param {Record<string, string>} headers
+ * @param {string} ruta
+ * @param {string} nombre
+ * @returns {Promise<boolean>}
+ */
+async function subirBloque(base, headers, ruta, nombre) {
+  const form = new FormData();
+  const blob = await openAsBlob(ruta, { type: 'text/csv' });
+  form.append('file', blob, nombre);
+  const res = await fetch(`${base}/v1/archivos/`, {
+    method: 'POST',
+    body: form,
+    headers,
+  });
+  if (!res.ok) {
+    console.error(
+      '[smoke] no se pudo subir el bloque',
+      nombre,
+      res.status,
+      await res.text(),
+    );
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Encola un job y espera a que termine.
+ *
+ * @param {string} base
+ * @param {Record<string, string>} headers
+ * @param {string} idReceta
+ * @param {string} modelo - 'PCA' o 'DIABLO'.
+ * @param {{block: string, column: string} | null} target
+ * @param {number} nComponentes
+ * @returns {Promise<{jobId: string, job: any} | null>}
+ */
+async function correrJob(base, headers, idReceta, modelo, target, nComponentes) {
+  const cuerpo = {
+    dataset_id: idReceta,
+    model_type: modelo,
+    n_components: nComponentes,
+    seed: 7,
+  };
+  if (target) cuerpo.target = target;
+
+  const res = await fetch(`${base}/v1/model/`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(cuerpo),
+  });
+  if (!res.ok) {
+    console.error('[smoke] no se pudo encolar el job:', modelo, res.status);
+    return null;
+  }
+  const jobId = (await res.json()).job_id;
+
+  for (let intento = 0; intento < 240; intento += 1) {
+    const consulta = await fetch(`${base}/v1/jobs/${jobId}/`, { headers });
+    const job = await consulta.json();
+    if (['completed', 'failed', 'cancelled'].includes(job.status)) {
+      return { jobId, job };
+    }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  console.error('[smoke] el job no terminó:', modelo);
+  return { jobId, job: null };
+}
+
+/**
+ * SHA-256 de los bytes que sirve el backend para una figura.
+ *
+ * @param {string} base
+ * @param {Record<string, string>} headers
+ * @param {string} jobId
+ * @param {string} name
+ * @returns {Promise<string|null>}
+ */
+async function sha256DeFigura(base, headers, jobId, name) {
+  const res = await fetch(
+    `${base}/v1/files/${encodeURIComponent(jobId)}/${encodeURIComponent(name)}.png`,
+    { headers },
+  );
+  if (!res.ok) return null;
+  const buffer = Buffer.from(await res.arrayBuffer());
+  return crypto.createHash('sha256').update(buffer).digest('hex');
+}
+
+/**
+ * SHA-256 de un archivo del disco.
+ *
+ * @param {string} ruta
+ * @returns {string|null}
+ */
+function sha256DeArchivo(ruta) {
+  try {
+    return crypto
+      .createHash('sha256')
+      .update(fs.readFileSync(ruta))
+      .digest('hex');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Verifica la exportación de figuras al disco (S6.1, S6.2).
+ *
+ * Esta es la prueba del hecho que importa: los BYTES del PNG llegan al
+ * disco con el nombre esperado. En Playwright no se puede (ahí no corre
+ * el proceso main de Electron), así que vive acá, contra la app real.
+ *
+ * La costura `PYTHOMICS_EXPORT_DIR` salta el diálogo nativo: en el
+ * contenedor del smoke no hay xdg-desktop-portal y el diálogo colgaría.
+ * El smoke la activa él mismo, con un directorio temporal.
+ *
+ * Lo que se comprueba:
+ *   1) `file:save` escribe un PNG cuyo SHA-256 coincide con el que
+ *      sirve el backend.
+ *   2) `file:save-all` escribe TODAS las figuras de la corrida, cada una
+ *      con sus bytes, sin pisarse entre sí.
+ *   3) una segunda exportación NO pisa lo anterior: los nombres que ya
+ *      existen se renombran con `-2` (S2.3).
+ *
+ * @returns {Promise<'ok'|'skip'|'fail'>}
+ */
+async function checkExportFigures() {
+  const listo = await esperarBackend(60);
+  if (!listo) {
+    if (MODO_EXTERNO) {
+      console.error(
+        '[smoke] el backend externo no respondió: la exportación no se puede comprobar',
+      );
+      return 'fail';
+    }
+    console.error('[smoke] el backend no respondió: no se prueba la exportación');
+    return 'skip';
+  }
+
+  const headers = { 'X-Pythomics-Token': API_TOKEN };
+  const base = BACKEND_URL;
+
+  const temporal = fs.mkdtempSync(path.join(os.tmpdir(), 'pythomics-export-'));
+  const exportDir = path.join(temporal, 'export');
+  fs.mkdirSync(exportDir, { recursive: true });
+
+  const archivos = ['bloque.csv', 'bloque2.csv', 'meta.csv'];
+  const jobs = [];
+  let idReceta = null;
+  let jobId = null;
+
+  try {
+    // 1) Dos bloques numéricos y una tabla de metadata con la clase.
+    fs.writeFileSync(
+      path.join(temporal, 'bloque.csv'),
+      ['sample,v1,v2,v3,v4']
+        .concat(
+          Array.from({ length: 12 }, (_, i) =>
+            [i + 1, i * 1.5, i * -0.5, i * 0.25, (i % 3) + 0.5].join(','),
+          ),
+        )
+        .join('\n'),
+    );
+    fs.writeFileSync(
+      path.join(temporal, 'bloque2.csv'),
+      ['sample,w1,w2,w3,w4']
+        .concat(
+          Array.from({ length: 12 }, (_, i) =>
+            [i + 1, i * -0.25, i * 0.75, i * 0.5, (i % 4) + 0.25].join(','),
+          ),
+        )
+        .join('\n'),
+    );
+    fs.writeFileSync(
+      path.join(temporal, 'meta.csv'),
+      ['sample,clase']
+        .concat(
+          Array.from({ length: 12 }, (_, i) =>
+            [i + 1, i % 2 === 0 ? 'a' : 'b'].join(','),
+          ),
+        )
+        .join('\n'),
+    );
+
+    for (const nombre of archivos) {
+      const ok = await subirBloque(
+        base,
+        headers,
+        path.join(temporal, nombre),
+        nombre,
+      );
+      if (!ok) return 'fail';
+    }
+
+    // 2) La receta: dos bloques de variables y la tabla de metadata.
+    const receta = await fetch(`${base}/v1/datasets/`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        blocks: [
+          { name: 'bloque.csv', role: 'block' },
+          { name: 'bloque2.csv', role: 'block' },
+          { name: 'meta.csv', role: 'metadata' },
+        ],
+      }),
+    });
+    if (!receta.ok) {
+      console.error('[smoke] no se pudo crear la receta:', receta.status);
+      return 'fail';
+    }
+    idReceta = (await receta.json()).id;
+
+    // 3) La alineación, confirmada explícitamente (RF-2).
+    const alineacion = await fetch(`${base}/v1/datasets/${idReceta}/align/`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ blocks: archivos, confirmed: true }),
+    });
+    if (!alineacion.ok) {
+      console.error('[smoke] no se pudo alinear:', alineacion.status);
+      return 'fail';
+    }
+
+    // 4) El job. Se intenta el DIABLO (4 figuras): si el backend no tiene
+    //    R (la imagen `base` del smoke no lo tiene), se cae al PCA, que
+    //    genera un sample plot por bloque.
+    let job = null;
+    const diablo = await correrJob(
+      base,
+      headers,
+      idReceta,
+      'DIABLO',
+      { block: 'meta.csv', column: 'clase' },
+      2,
+    );
+    if (diablo) {
+      jobs.push(diablo.jobId);
+      job = diablo.job;
+    }
+    if (!job || job.status !== 'completed') {
+      console.log(
+        '[smoke] el DIABLO no corrió (R no disponible): la exportación se prueba con el PCA',
+      );
+      const pca = await correrJob(base, headers, idReceta, 'PCA', null, 2);
+      if (!pca) return 'fail';
+      jobs.push(pca.jobId);
+      jobId = pca.jobId;
+      job = pca.job;
+    } else {
+      jobId = diablo.jobId;
+    }
+    if (!job || job.status !== 'completed') {
+      console.error('[smoke] el job no terminó:', job && job.status);
+      return 'fail';
+    }
+
+    const figuras = (job.result && job.result.figures) || [];
+    if (figuras.length === 0) {
+      console.error('[smoke] el job no produjo figuras');
+      return 'fail';
+    }
+    const nombres = figuras.map((figura) => figura.name);
+    console.log(
+      `[smoke] job ${jobId}: ${nombres.length} figuras (${nombres.join(', ')})`,
+    );
+
+    // 5) Los bytes que sirve el backend: son los que tienen que llegar
+    //    al disco.
+    const esperados = {};
+    for (const nombre of nombres) {
+      const hash = await sha256DeFigura(base, headers, jobId, nombre);
+      if (!hash) {
+        console.error('[smoke] el backend no sirvió la figura', nombre);
+        return 'fail';
+      }
+      esperados[nombre] = hash;
+    }
+
+    // 6) La costura de prueba: sin diálogo, directo al directorio.
+    process.env.PYTHOMICS_EXPORT_DIR = exportDir;
+
+    // 7) `file:save`: un PNG con el SHA-256 del backend.
+    const una = await mainWindow.webContents.executeJavaScript(
+      `window.pyxAPI.file.save(${JSON.stringify(jobId)}, ${JSON.stringify(nombres[0])})`,
+    );
+    if (!una || !una.ok || una.canceled || !una.path) {
+      console.error('[smoke] file:save no exportó:', JSON.stringify(una));
+      return 'fail';
+    }
+    if (!fs.existsSync(una.path)) {
+      console.error('[smoke] el archivo exportado no existe:', una.path);
+      return 'fail';
+    }
+    if (sha256DeArchivo(una.path) !== esperados[nombres[0]]) {
+      console.error('[smoke] el archivo exportado no coincide con el del backend');
+      return 'fail';
+    }
+    if (una.renamed) {
+      console.error('[smoke] la primera exportación no debería renombrarse');
+      return 'fail';
+    }
+
+    // 8) `file:save-all`: todas las figuras de la corrida.
+    const todas = await mainWindow.webContents.executeJavaScript(
+      `window.pyxAPI.file.saveAll(${JSON.stringify(jobId)}, ${JSON.stringify(nombres)})`,
+    );
+    if (!todas || !todas.ok || todas.canceled) {
+      console.error('[smoke] file:save-all no exportó:', JSON.stringify(todas));
+      return 'fail';
+    }
+    if (todas.written !== nombres.length || todas.files.length !== nombres.length) {
+      console.error(
+        '[smoke] file:save-all no escribió todas las figuras:',
+        todas.written,
+        'de',
+        nombres.length,
+      );
+      return 'fail';
+    }
+    for (const nombre of nombres) {
+      const ruta = path.join(exportDir, `${nombre}.png`);
+      if (!fs.existsSync(ruta)) {
+        console.error('[smoke] falta la figura exportada:', ruta);
+        return 'fail';
+      }
+      if (sha256DeArchivo(ruta) !== esperados[nombre]) {
+        console.error('[smoke] la figura exportada no coincide:', nombre);
+        return 'fail';
+      }
+    }
+    // Los nombres de la corrida no se pisan entre sí (S2.2).
+    const escritos = new Set(todas.files.map((ruta) => path.basename(ruta)));
+    if (escritos.size !== nombres.length) {
+      console.error('[smoke] las figuras exportadas se pisaron entre sí');
+      return 'fail';
+    }
+
+    // 9) Una segunda exportación NO pisa lo anterior (S2.3).
+    const segunda = await mainWindow.webContents.executeJavaScript(
+      `window.pyxAPI.file.saveAll(${JSON.stringify(jobId)}, ${JSON.stringify(nombres)})`,
+    );
+    if (!segunda || !segunda.ok) {
+      console.error('[smoke] la segunda exportación falló');
+      return 'fail';
+    }
+    if (!segunda.renamed) {
+      console.error('[smoke] la segunda exportación debería haber renombrado');
+      return 'fail';
+    }
+    for (const nombre of nombres) {
+      const original = path.join(exportDir, `${nombre}.png`);
+      const renombrado = path.join(exportDir, `${nombre}-2.png`);
+      if (!fs.existsSync(renombrado)) {
+        console.error('[smoke] no se creó el archivo con sufijo:', renombrado);
+        return 'fail';
+      }
+      if (sha256DeArchivo(original) !== esperados[nombre]) {
+        console.error('[smoke] la segunda exportación pisó el archivo original');
+        return 'fail';
+      }
+    }
+
+    console.log(
+      `[smoke] exportación verificada en ${exportDir}: ` +
+        `${nombres.length} figuras, la segunda corrida con sufijo -2`,
+    );
+    return 'ok';
+  } catch (err) {
+    console.error('[smoke] la exportación falló:', err.message);
+    return 'fail';
+  } finally {
+    delete process.env.PYTHOMICS_EXPORT_DIR;
+    for (const id of jobs) {
+      if (backendDataDir) {
+        fs.rmSync(path.join(backendDataDir, 'jobs', id), {
+          recursive: true,
+          force: true,
+        });
+      }
+    }
+    await limpiarPrueba(base, headers, idReceta, jobId, archivos);
+    fs.rmSync(temporal, { recursive: true, force: true });
   }
 }
 
@@ -548,6 +1110,20 @@ function setupSmokeCheck() {
       );
     } else {
       checks.push(['el canal de figuras entrega la figura', figura === 'ok']);
+    }
+
+    // La exportación al disco es la única comprobación que prueba que los
+    // BYTES de la figura llegan al disco (S6.2).
+    const exportacion = await checkExportFigures();
+    if (exportacion === 'skip') {
+      console.log(
+        '[smoke] OMITIDA  la exportación escribe las figuras al disco (el backend no respondió)',
+      );
+    } else {
+      checks.push([
+        'la exportación escribe las figuras al disco',
+        exportacion === 'ok',
+      ]);
     }
 
     if (!isDev) {
@@ -856,6 +1432,261 @@ function setupIpc() {
     } catch (err) {
       return { ok: false, status: 0, error: err.message };
     }
+  });
+
+  // ─── Exportación de figuras al disco ─────────────────────────────────────
+  //
+  // El renderer NO manda rutas: el payload es solo `{jobId, name}` (o la
+  // lista de nombres para la exportación masiva). El destino lo decide el
+  // usuario en el diálogo nativo, y el proceso main baja los bytes con el
+  // token compartido y los escribe con `fs` (S3.2, S3.3).
+  //
+  // Sin esta frontera, el renderer tendría un primitivo de escritura
+  // arbitraria — y el sandbox del renderer está desactivado en Wayland
+  // estricto (`main.cjs`, `sandbox: wantsStrictSandbox`).
+
+  /**
+   * Exporta UNA figura.
+   *
+   * Payload: `{jobId, name}` — el nombre va SIN extensión (la extensión
+   * sale del `content-type` de la respuesta).
+   *
+   * Respuesta:
+   *   - `canceled: true` → el usuario cerró el diálogo (NO es un error).
+   *   - `ok: true` → `path` con la ruta escrita, `written: 1` y
+   *     `renamed` si hubo que agregar el sufijo `-2`, `-3`…
+   *   - `ok: false` → `error` con el detalle (red o escritura).
+   */
+  ipcMain.handle('file:save', async (_event, payload) => {
+    const jobId = (payload && payload.jobId) || '';
+    const name = (payload && payload.name) || '';
+
+    const cancelado = {
+      ok: false,
+      canceled: true,
+      path: null,
+      written: 0,
+      renamed: false,
+      bytes: 0,
+    };
+    const fallo = (error) => ({
+      ok: false,
+      canceled: false,
+      path: null,
+      written: 0,
+      renamed: false,
+      bytes: 0,
+      error,
+    });
+
+    if (!identificadorSeguro(jobId) || !nombreFiguraSeguro(name)) {
+      return fallo('identificador de job o nombre de figura inválido');
+    }
+
+    let figura;
+    try {
+      figura = await bajarFigura(jobId, name);
+    } catch (err) {
+      return fallo(err.message);
+    }
+
+    const extension = extensionDesdeMime(figura.contentType);
+    const nombreArchivo = `${name}.${extension}`;
+
+    // Costura de prueba: no hay usuario frente al diálogo, así que acá sí rige
+    // "nunca pisar" (S2.3). En producción manda lo que el usuario confirmó.
+    const dirPrueba = directorioExportacion();
+    let destino;
+    let renombrada = false;
+    if (dirPrueba) {
+      const libre = rutaLibre(path.join(dirPrueba, nombreArchivo));
+      if (!libre) {
+        return fallo('no hay ningún nombre libre para el archivo');
+      }
+      destino = libre.ruta;
+      renombrada = libre.renombrada;
+    } else {
+      const eleccion = await dialog.showSaveDialog(mainWindow, {
+        title: 'Exportar la figura',
+        defaultPath: nombreArchivo,
+        filters: [filtroDesdeExtension(extension)],
+      });
+      if (eleccion.canceled || !eleccion.filePath) {
+        return cancelado;
+      }
+      destino = eleccion.filePath;
+      // Si el usuario escribió el nombre sin extensión, se agrega la del
+      // mime de la respuesta.
+      if (path.extname(destino) === '') {
+        destino = `${destino}.${extension}`;
+      }
+      // El diálogo del sistema YA preguntó "existe, ¿reemplazar?". Si el
+      // usuario confirmó, se escribe en esa ruta: reemplazarla por
+      // `nombre-2.png` sería desobedecer una intención explícita. El sufijo
+      // sin preguntar queda para la exportación masiva, que no abre un
+      // diálogo por archivo.
+    }
+
+    try {
+      fs.mkdirSync(path.dirname(destino), { recursive: true });
+      fs.writeFileSync(destino, figura.buffer);
+    } catch (err) {
+      return fallo(err.message);
+    }
+
+    registrarDestino(claveDestino(jobId, name), destino);
+
+    return {
+      ok: true,
+      canceled: false,
+      path: destino,
+      written: 1,
+      renamed: renombrada,
+      bytes: figura.buffer.length,
+    };
+  });
+
+  /**
+   * Exporta TODAS las figuras de la corrida a una carpeta.
+   *
+   * Payload: `{jobId, names}` — los NOMBRES de las figuras (sin
+   * extensión). El renderer no manda ninguna ruta.
+   *
+   * La exportación masiva no abre un diálogo por archivo: por eso nunca
+   * pisa lo que ya está en la carpeta (el nombre se renombra con `-2`,
+   * `-3`… si existe) y el resultado dice cuántos archivos se escribieron
+   * y si alguno se renombró (S2.3).
+   */
+  ipcMain.handle('file:save-all', async (_event, payload) => {
+    const jobId = (payload && payload.jobId) || '';
+    const nombres =
+      payload && Array.isArray(payload.names) ? payload.names : [];
+
+    const cancelado = {
+      ok: false,
+      canceled: true,
+      directory: null,
+      written: 0,
+      renamed: false,
+      files: [],
+      failed: [],
+    };
+    const fallo = (error) => ({
+      ok: false,
+      canceled: false,
+      directory: null,
+      written: 0,
+      renamed: false,
+      files: [],
+      failed: [],
+      error,
+    });
+
+    if (!identificadorSeguro(jobId) || nombres.length === 0) {
+      return fallo('identificador de job inválido o lista de figuras vacía');
+    }
+    if (!nombres.every((nombre) => nombreFiguraSeguro(nombre))) {
+      return fallo('nombre de figura inválido');
+    }
+
+    let destino;
+    const dirPrueba = directorioExportacion();
+    if (dirPrueba) {
+      destino = dirPrueba;
+    } else {
+      const eleccion = await dialog.showOpenDialog(mainWindow, {
+        title: 'Exportar todas las figuras',
+        properties: ['openDirectory'],
+      });
+      if (
+        eleccion.canceled ||
+        !eleccion.filePaths ||
+        eleccion.filePaths.length === 0
+      ) {
+        return cancelado;
+      }
+      destino = eleccion.filePaths[0];
+    }
+
+    const archivos = [];
+    const fallidas = [];
+    let renombrada = false;
+
+    for (const nombre of nombres) {
+      try {
+        const figura = await bajarFigura(jobId, nombre);
+        const extension = extensionDesdeMime(figura.contentType);
+        const libre = rutaLibre(
+          path.join(destino, `${nombre}.${extension}`),
+        );
+        if (!libre) {
+          fallidas.push(nombre);
+          continue;
+        }
+        fs.mkdirSync(path.dirname(libre.ruta), { recursive: true });
+        fs.writeFileSync(libre.ruta, figura.buffer);
+        if (libre.renombrada) renombrada = true;
+        archivos.push(libre.ruta);
+      } catch (err) {
+        console.error('[main] no se pudo exportar la figura', nombre, err.message);
+        fallidas.push(nombre);
+      }
+    }
+
+    // Sin revelar nada: "mostrar en carpeta" es una acción del usuario, no una
+    // reacción del programa. Abrir el explorador en cada exportación roba el
+    // foco en mitad de la lectura de resultados.
+    registrarDestino(claveDestino(jobId, '*'), destino);
+
+    return {
+      ok: fallidas.length === 0,
+      canceled: false,
+      directory: destino,
+      written: archivos.length,
+      renamed: renombrada,
+      files: archivos,
+      failed: fallidas,
+      error:
+        fallidas.length > 0
+          ? `no se pudieron exportar: ${fallidas.join(', ')}`
+          : undefined,
+    };
+  });
+
+  /**
+   * Muestra el último destino exportado en el explorador del sistema.
+   *
+   * El renderer manda SOLO `{ jobId, name }` (S3.2) y el main resuelve la ruta
+   * desde su registro: si aceptáramos una ruta, cualquier código del renderer
+   * podría revelar archivos ajenos — y el sandbox del renderer está desactivado
+   * en Wayland estricto (`webPreferences.sandbox`).
+   */
+  ipcMain.handle('file:reveal', (_event, payload) => {
+    const jobId = (payload && payload.jobId) || '';
+    const name = payload && payload.name ? payload.name : '*';
+
+    if (
+      !identificadorSeguro(jobId) ||
+      (name !== '*' && !nombreFiguraSeguro(name))
+    ) {
+      return {
+        ok: false,
+        error: 'identificador de job o nombre de figura inválido',
+      };
+    }
+
+    if (directorioExportacion()) {
+      // Costura de prueba: en el contenedor no hay explorador que abrir.
+      return { ok: true, skipped: true };
+    }
+
+    const ruta = ultimosDestinos.get(claveDestino(jobId, name));
+    if (!ruta) {
+      return { ok: false, error: 'esa exportación ya no está registrada' };
+    }
+
+    mostrarEnCarpeta(ruta);
+    return { ok: true, path: ruta };
   });
 }
 

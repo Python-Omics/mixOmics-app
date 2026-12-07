@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useProject } from '../lib/project-state';
-import { ResultsPanel } from '../components/ResultsPanel';
+import { ExportAllButton, ResultsPanel } from '../components/ResultsPanel';
 import {
   api,
   buildErrorMessage,
@@ -188,6 +188,16 @@ export function ResultsPage({ onBack, onRestart }: Props) {
             )}
           </p>
         </div>
+        {/*
+          "Exportar todas" va arriba de los resultados: un solo selector de
+          carpeta para todas las figuras de la corrida (S2.1).
+        */}
+        {resultado && jobId && resultado.figures.length > 0 && (
+          <ExportAllButton
+            jobId={jobId}
+            names={resultado.figures.map((figura) => figura.name)}
+          />
+        )}
       </header>
 
       {error && (
