@@ -1,9 +1,9 @@
 """Motor del reporte PDF (S1-S8).
 
-Arma el documento ejecutivo: portada, resumen del pipeline con las figuras
-clave, biomarcadores en tabla, interpretación y trazabilidad. Todo lo que se
-imprime sale del resultado del análisis: no hay narrativas ni decisiones del
-motor.
+Arma el documento ejecutivo: encabezado, resumen del pipeline con las
+figuras clave, biomarcadores en tabla, interpretación y trazabilidad. Todo lo
+que se imprime sale del resultado del análisis: no hay narrativas ni
+decisiones del motor.
 """
 
 from __future__ import annotations
@@ -32,9 +32,12 @@ from reportlab.platypus import (
 
 from .estilos import (
     ALTO_MAXIMO_FIGURA,
-    COLOR_CABECERA,
+    ALTO_MAXIMO_FIGURA_AMPLIA,
+    ALTO_MAXIMO_FIGURA_MULTIPLE,
+    ASPECTO_CUADRADO,
     COLOR_FILA,
     COLOR_LINEA,
+    FUENTE,
     MARGEN_DERECHO,
     MARGEN_INFERIOR,
     MARGEN_IZQUIERDO,
@@ -56,16 +59,9 @@ from .labels import etiqueta
 #: Biomarcadores por bloque en la tabla: los de mayor peso absoluto (L6).
 MAXIMO_POR_BLOQUE = 20
 
-#: Reparto vertical de la portada: la marca y el título arriba, el bloque de
-#: la regla de color y los datos anclado al pie de la hoja (P1). El aire del
-#: medio es el de la portada; lo que no puede quedar es un hueco entre la
-#: regla y los datos.
-ESPACIO_PORTADA_REGLA = 2.4 * cm
-ESPACIO_PORTADA_DATOS = 0.8 * cm
-
-#: Alto máximo de una figura cuando la sección trae más de una: dos sample
-#: plots tienen que caber en la misma hoja del resumen.
-ALTO_MAXIMO_FIGURA_MULTIPLE = 6.5 * cm
+#: Ancho de la columna de rótulos de las listas de definición (S21): los
+#: rótulos van en negrita y los valores arrancan todos en la misma columna.
+ANCHO_ROTULO = 5.4 * cm
 
 #: Ancho de la caja de texto (A4 menos los márgenes).
 ANCHO_CAJA = A4[0] - MARGEN_IZQUIERDO - MARGEN_DERECHO
@@ -129,11 +125,6 @@ def _formatear_valor(valor: Any, idioma: str = "es") -> str:
 def _campo(rotulo: str, valor: str) -> str:
     """Markup de un campo "rótulo: valor"."""
     return f"<b>{_escapar(rotulo)}:</b> {_escapar(valor)}"
-
-
-def _campo_lista(rotulo: str, valor: str) -> str:
-    """Markup de un campo cuyo valor ya viene con marca (lista vertical)."""
-    return f"<b>{_escapar(rotulo)}:</b> {valor}"
 
 
 def _carga(valor: Any) -> float:
@@ -206,18 +197,6 @@ def _variables_por_bloque(resultado: dict) -> dict[str, int]:
         }
         conteo[str(bloque)] = len(identificadores)
     return conteo
-
-
-def _nombre_dataset(resultado: dict) -> str:
-    """Nombre del dataset analizado, si el resultado lo trae."""
-    for fuente in (resultado, _provenance(resultado), _params(resultado)):
-        if not isinstance(fuente, dict):
-            continue
-        for clave in ("dataset_name", "dataset_id", "nombre_dataset"):
-            valor = fuente.get(clave)
-            if valor:
-                return str(valor)
-    return ""
 
 
 def _fecha(marca: Any) -> str:
@@ -368,60 +347,42 @@ def _tamanos_bloque(resultado: dict, idioma: str) -> str:
     return "<br/>".join(partes)
 
 
-def _colores_de_paleta(resultado: dict) -> list[str]:
-    """Los colores de la receta, en el orden de los bloques."""
-    paleta = _provenance(resultado).get("palette")
-    if not isinstance(paleta, dict):
-        return []
-    crudos = paleta.get("block_colors")
-    if not isinstance(crudos, dict):
-        crudos = paleta.get("blocks")
-    colores: list[str] = []
-    if isinstance(crudos, dict):
-        for bloque in _bloques(resultado):
-            valor = crudos.get(bloque)
-            if valor is None:
-                valor = crudos.get(_nombre_bloque(bloque))
-            if isinstance(valor, str) and valor.startswith("#"):
-                colores.append(valor)
-    if not colores:
-        grupos = paleta.get("group_colors")
-        if isinstance(grupos, dict):
-            colores = [
-                valor
-                for valor in grupos.values()
-                if isinstance(valor, str) and valor.startswith("#")
-            ]
-    return colores
-
-
-def _regla_de_paleta(resultado: dict) -> Table | None:
-    """La regla de colores de la receta: el ancla visual de la portada."""
-    colores = _colores_de_paleta(resultado)
-    if not colores:
-        return None
-    tabla = Table(
-        [["" for _ in colores]],
-        colWidths=[ANCHO_CAJA / len(colores)] * len(colores),
-        rowHeights=[0.32 * cm],
-    )
-    estilo = [
-        ("LEFTPADDING", (0, 0), (-1, -1), 0),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-        ("TOPPADDING", (0, 0), (-1, -1), 0),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
-    ]
-    for indice, color in enumerate(colores):
-        estilo.append(
-            ("BACKGROUND", (indice, 0), (indice, 0), colors.HexColor(color))
-        )
-    tabla.setStyle(TableStyle(estilo))
-    return tabla
-
-
 # ---------------------------------------------------------------------------
 # Secciones
 # ---------------------------------------------------------------------------
+
+
+def _definiciones(filas: list[tuple[str, str]], est: dict) -> Table:
+    """Lista de definición: rótulo en negrita y valores alineados (S21).
+
+    El valor ya viene como markup (puede llevar ``<br/>``); el rótulo se
+    escapa porque sale del catálogo.
+    """
+    tabla = Table(
+        [
+            [
+                Paragraph(_escapar(rotulo), est["rotulo"]),
+                Paragraph(valor, est["valor"]),
+            ]
+            for rotulo, valor in filas
+        ],
+        colWidths=[ANCHO_ROTULO, ANCHO_CAJA - ANCHO_ROTULO],
+    )
+    tabla.setStyle(
+        TableStyle(
+            [
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                # Sin esto reportlab fija la fuente de la celda en Helvetica
+                # y el PDF empotra una fuente ajena a la familia (S3b).
+                ("FONT", (0, 0), (-1, -1), FUENTE, 9),
+                ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                ("TOPPADDING", (0, 0), (-1, -1), 1),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+            ]
+        )
+    )
+    return tabla
 
 
 def _seccion(clave: str, idioma: str, est: dict) -> list:
@@ -438,63 +399,40 @@ def _seccion(clave: str, idioma: str, est: dict) -> list:
     ]
 
 
-def _portada(resultado: dict, idioma: str, est: dict) -> list:
-    """La portada: marca, título, línea de RB-9, regla de color y datos."""
+def _encabezado(resultado: dict, idioma: str, est: dict) -> list:
+    """El encabezado compacto de la primera hoja (S2: no hay portada).
+
+    Ocupa un espacio chico arriba y el resumen del pipeline sigue en la
+    misma hoja. El identificador de la receta no se imprime: no le sirve a
+    quien lee el reporte.
+    """
     prov = _provenance(resultado)
     modelo = str(resultado.get("model_type") or etiqueta("sin_dato", idioma))
-    cabecera = [
+    version = str(prov.get("pythomics_version") or etiqueta("sin_dato", idioma))
+    return [
         Paragraph("Pythomics", est["marca"]),
-        Spacer(1, 10),
         Paragraph(_escapar(etiqueta("titulo", idioma)), est["titulo"]),
         Paragraph(_escapar(etiqueta("subtitulo", idioma)), est["subtitulo"]),
+        _definiciones(
+            [
+                (
+                    etiqueta("encabezado_modelo", idioma),
+                    _escapar(modelo),
+                ),
+                (
+                    etiqueta("encabezado_fecha", idioma),
+                    _escapar(
+                        _fecha(prov.get("created_at")) or etiqueta("sin_dato", idioma)
+                    ),
+                ),
+                (
+                    etiqueta("encabezado_version", idioma),
+                    _escapar(version),
+                ),
+            ],
+            est,
+        ),
     ]
-    pie: list = []
-    regla = _regla_de_paleta(resultado)
-    if regla is not None:
-        pie.append(regla)
-        pie.append(Spacer(1, ESPACIO_PORTADA_DATOS))
-    pie.append(
-        Paragraph(
-            _campo(
-                etiqueta("portada_dataset", idioma),
-                _dataset_de_portada(resultado, idioma),
-            ),
-            est["cuerpo"],
-        )
-    )
-    pie.append(
-        Paragraph(_campo(etiqueta("portada_modelo", idioma), modelo), est["cuerpo"])
-    )
-    pie.append(
-        Paragraph(
-            _campo(
-                etiqueta("portada_fecha", idioma),
-                _fecha(prov.get("created_at")) or etiqueta("sin_dato", idioma),
-            ),
-            est["cuerpo"],
-        )
-    )
-    pie.append(
-        Paragraph(
-            _campo(
-                etiqueta("portada_version", idioma),
-                str(prov.get("pythomics_version") or etiqueta("sin_dato", idioma)),
-            ),
-            est["cuerpo"],
-        )
-    )
-    return cabecera + [Spacer(1, ESPACIO_PORTADA_REGLA)] + pie
-
-
-def _dataset_de_portada(resultado: dict, idioma: str) -> str:
-    """El dataset del análisis; si no tiene nombre, cuántos bloques tiene."""
-    nombre = _nombre_dataset(resultado)
-    if nombre:
-        return nombre
-    bloques = len(_bloques(resultado))
-    if bloques == 1:
-        return etiqueta("portada_bloque", idioma)
-    return etiqueta("portada_bloques", idioma).format(n=bloques)
 
 
 def _resumen(
@@ -507,75 +445,45 @@ def _resumen(
     story = _seccion("seccion_resumen", idioma, est)
     muestras = _muestras(resultado)
     variables = sum(_variables_por_bloque(resultado).values())
-    story.append(
-        Paragraph(
-            _campo_lista(
-                etiqueta("rotulo_bloques", idioma),
-                _lista_bloques(resultado) or etiqueta("sin_dato", idioma),
+    filas: list[tuple[str, str]] = [
+        (
+            etiqueta("rotulo_bloques", idioma),
+            _lista_bloques(resultado) or etiqueta("sin_dato", idioma),
+        ),
+        (
+            etiqueta("rotulo_muestras", idioma),
+            (
+                _escapar(str(muestras))
+                if muestras is not None
+                else etiqueta("sin_dato", idioma)
             ),
-            est["cuerpo"],
-        )
-    )
-    story.append(
-        Paragraph(
-            _campo(
-                etiqueta("rotulo_muestras", idioma),
-                str(muestras) if muestras is not None else etiqueta("sin_dato", idioma),
-            ),
-            est["cuerpo"],
-        )
-    )
-    story.append(
-        Paragraph(
-            _campo(
-                etiqueta("rotulo_variables", idioma),
-                str(variables) if variables else etiqueta("sin_dato", idioma),
-            ),
-            est["cuerpo"],
-        )
-    )
-    story.append(
-        Paragraph(
-            _campo_lista(
-                etiqueta("rotulo_tamanos", idioma),
-                _tamanos_bloque(resultado, idioma),
-            ),
-            est["cuerpo"],
-        )
-    )
+        ),
+        (
+            etiqueta("rotulo_variables", idioma),
+            _escapar(str(variables)) if variables else etiqueta("sin_dato", idioma),
+        ),
+        (etiqueta("rotulo_tamanos", idioma), _tamanos_bloque(resultado, idioma)),
+    ]
     preprocesamiento = _preprocesamiento(resultado, idioma)
     if preprocesamiento:
-        story.append(
-            Paragraph(
-                _campo(etiqueta("rotulo_preprocesamiento", idioma), preprocesamiento),
-                est["cuerpo"],
-            )
+        filas.append(
+            (etiqueta("rotulo_preprocesamiento", idioma), _escapar(preprocesamiento))
         )
     varianza = _varianza_explicada(resultado, idioma)
     if varianza:
-        story.append(
-            Paragraph(
-                _campo(etiqueta("rotulo_varianza", idioma), varianza),
-                est["cuerpo"],
-            )
-        )
-    story.append(
-        Paragraph(
-            _campo(
-                etiqueta("rotulo_componentes", idioma),
-                str(resultado.get("n_components") or 0),
-            ),
-            est["cuerpo"],
+        filas.append((etiqueta("rotulo_varianza", idioma), _escapar(varianza)))
+    filas.append(
+        (
+            etiqueta("rotulo_componentes", idioma),
+            _escapar(str(resultado.get("n_components") or 0)),
         )
     )
     correlacion = _correlacion_maxima(resultado, idioma)
     if correlacion:
-        story.append(
-            Paragraph(
-                _campo(etiqueta("rotulo_correlacion", idioma), correlacion),
-                est["cuerpo"],
-            )
+        filas.append(
+            (etiqueta("rotulo_correlacion", idioma), _escapar(correlacion))
         )
+    story.append(_definiciones(filas, est))
 
     entradas = list(seleccion.resumen) + list(seleccion.extras)
     if not entradas:
@@ -605,14 +513,24 @@ def _resumen(
 
 
 def _imagen_de_figura(ruta: Path, alto_maximo: float) -> Image | None:
-    """La figura escalada a la caja de texto, o None si no se puede leer."""
+    """La figura escalada a la caja de texto, o None si no se puede leer.
+
+    Una figura casi cuadrada usa el ancho completo del texto y su alto sale
+    de la proporción: es la que más gana con el ancho (S3).
+    """
     try:
         ancho_px, alto_px = ImageReader(str(ruta)).getSize()
     except Exception:
         return None
     if not ancho_px or not alto_px:
         return None
-    escala = min(ANCHO_CAJA / ancho_px, alto_maximo / alto_px)
+    proporcion = ancho_px / alto_px
+    if ASPECTO_CUADRADO[0] <= proporcion <= ASPECTO_CUADRADO[1]:
+        escala = min(
+            ANCHO_CAJA / ancho_px, ALTO_MAXIMO_FIGURA_AMPLIA / alto_px
+        )
+    else:
+        escala = min(ANCHO_CAJA / ancho_px, alto_maximo / alto_px)
     return Image(str(ruta), width=ancho_px * escala, height=alto_px * escala)
 
 
@@ -629,6 +547,7 @@ def _recuadro_de_ausencia(figura: FiguraClave, idioma: str, est: dict) -> Table:
             [
                 ("BOX", (0, 0), (-1, -1), 0.6, COLOR_LINEA),
                 ("BACKGROUND", (0, 0), (-1, -1), COLOR_FILA),
+                ("FONT", (0, 0), (-1, -1), FUENTE, 9),
                 ("LEFTPADDING", (0, 0), (-1, -1), 10),
                 ("RIGHTPADDING", (0, 0), (-1, -1), 10),
                 ("TOPPADDING", (0, 0), (-1, -1), 8),
@@ -736,8 +655,9 @@ def _tabla_biomarcadores(
     tabla.setStyle(
         TableStyle(
             [
-                ("BACKGROUND", (0, 0), (-1, 0), COLOR_CABECERA),
+                ("BACKGROUND", (0, 0), (-1, 0), COLOR_FILA),
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("FONT", (0, 0), (-1, -1), FUENTE, 8),
                 ("GRID", (0, 0), (-1, -1), 0.25, COLOR_LINEA),
                 ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, COLOR_FILA]),
                 ("LEFTPADDING", (0, 0), (-1, -1), 4),
@@ -898,29 +818,6 @@ def _trazabilidad(resultado: dict, idioma: str, est: dict) -> list:
 
     story.append(Spacer(1, 6))
     story.append(
-        Paragraph(_escapar(etiqueta("rotulo_archivos", idioma)), est["detalle_rotulo"])
-    )
-    archivos = prov.get("data_files")
-    if isinstance(archivos, list) and archivos:
-        for archivo in archivos:
-            if not isinstance(archivo, dict):
-                continue
-            story.append(
-                Paragraph(
-                    f"<b>{_escapar(archivo.get('name', ''))}</b> "
-                    f"({_escapar(archivo.get('role', ''))}) · "
-                    f"{_escapar(archivo.get('sha256', ''))} · "
-                    f"{_escapar(archivo.get('size_bytes', ''))} B",
-                    est["detalle"],
-                )
-            )
-    else:
-        story.append(
-            Paragraph(_escapar(etiqueta("sin_dato", idioma)), est["detalle"])
-        )
-
-    story.append(Spacer(1, 6))
-    story.append(
         Paragraph(_escapar(etiqueta("rotulo_paleta", idioma)), est["detalle_rotulo"])
     )
     paleta = prov.get("palette")
@@ -972,18 +869,16 @@ def construir_pdf(
     """Genera el PDF del reporte y devuelve sus metadatos."""
     destino = Path(destino)
     destino.parent.mkdir(parents=True, exist_ok=True)
-    if nombre_dataset:
-        # El nombre real de la receta lo resuelve el backend: el motor solo
-        # lo usa si viene (sin él, la portada cae en el conteo de bloques).
-        resultado = {**resultado, "dataset_name": nombre_dataset}
+    # ``nombre_dataset`` se sigue aceptando (el backend lo resuelve), pero
+    # el documento no lo imprime: el identificador de la receta no le sirve
+    # a quien lee el reporte (S2).
     est = estilos()
     fuente, _ = registrar_fuentes()
 
     seleccion = seleccionar(resultado, figuras)
     resumen, incluidas, ausentes = _resumen(resultado, idioma, est, seleccion)
     story: list = []
-    story.extend(_portada(resultado, idioma, est))
-    story.append(PageBreak())
+    story.extend(_encabezado(resultado, idioma, est))
     story.extend(resumen)
     story.append(PageBreak())
     modelo = modelo_de(resultado)
@@ -1012,6 +907,9 @@ def construir_pdf(
         author="Pythomics",
         subject="Reporte de análisis multi-ómico",
         invariant=1,
+        # Sin esto el lienzo arranca en Helvetica y el PDF empotra además
+        # una fuente ajena a la familia del documento (S3b).
+        initialFontName=fuente,
     )
     marco = Frame(
         MARGEN_IZQUIERDO,
@@ -1026,7 +924,10 @@ def construir_pdf(
 
     def maker(*args: object, **kwargs: object) -> CanvasConPie:
         lienzo = CanvasConPie(
-            *args, pie_texto=_pie(resultado, idioma), fuente=fuente, **kwargs
+            *args,
+            pie_texto=_pie(resultado, idioma),
+            fuente=fuente,
+            **kwargs,
         )
         canvases.append(lienzo)
         return lienzo

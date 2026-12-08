@@ -353,9 +353,8 @@ def test_el_reporte_se_produce_sin_rag_y_los_avisos_llegan_por_http(
         for clave in ("titulo", "seccion_resumen", "seccion_interpretacion"):
             assert etiqueta(clave, "es") in texto, clave
 
-        # La portada lleva el nombre real de la receta, no "N bloques de datos".
-        assert receta_id in texto
-        assert etiqueta("portada_bloque", "es") not in texto
+        # S2: el documento no imprime el identificador de la receta.
+        assert receta_id not in texto
 
         # El artefacto se sirve por la ruta nueva.
         servido = cliente.get(f"/v1/artefactos/{analisis_id}/reporte.pdf")
@@ -409,7 +408,7 @@ def test_el_reporte_de_un_job_real_de_diablo_cierra_el_presupuesto(
 
     pdf = destino / "reporte.pdf"
     assert pdf.is_file()
-    assert _paginas_del_pdf(pdf) <= 5, "El reporte se pasó del presupuesto de S2."
+    assert _paginas_del_pdf(pdf) <= 7, "El reporte se pasó del presupuesto de S2."
 
     texto = _texto_del_pdf(pdf)
     for clave in SECCIONES:
@@ -480,13 +479,13 @@ def test_la_narrativa_del_llm_pide_el_stack_rag(
 # ---------------------------------------------------------------------------
 
 
-def test_la_portada_lleva_el_nombre_real_de_la_receta(
+def test_el_encabezado_no_imprime_el_id_de_la_receta(
     client: Any,
     crear_dataset: Any,
     write_block: Any,
     data_dir: Path,
 ) -> None:
-    """La portada lleva la receta del análisis, no el conteo de bloques."""
+    """S2 (L16): el id de la receta es irrelevante para quien lee el reporte."""
     write_block("gene.csv", "sample,g1\nS1,1.0\nS2,2.0\n")
     dataset_id = crear_dataset([{"name": "gene.csv", "role": "block"}])
 
@@ -501,15 +500,16 @@ def test_la_portada_lleva_el_nombre_real_de_la_receta(
     assert _esperar(client, aceptado.json()["job_id"])["status"] == "completed"
 
     texto = _texto_del_pdf(manager.root / analisis_id / "reporte.pdf")
-    assert dataset_id in texto
-    assert etiqueta("portada_bloque", "es") not in texto
+    assert dataset_id not in texto
+    for clave in ("encabezado_modelo", "encabezado_fecha", "encabezado_version"):
+        assert etiqueta(clave, "es") in texto, clave
 
 
-def test_sin_receta_la_portada_cae_en_el_conteo_de_bloques(
+def test_sin_receta_el_reporte_no_inventa_un_nombre(
     client: Any,
     data_dir: Path,
 ) -> None:
-    """Sin receta (o sin id en la especificación), la portada no inventa un nombre."""
+    """Sin receta en la especificación, el encabezado no inventa ni id ni conteo."""
     manager: JobManager = app.state.JOB_MANAGER
     analisis_id = _job_de_analisis(manager, dataset_id=None)
 
@@ -521,7 +521,8 @@ def test_sin_receta_la_portada_cae_en_el_conteo_de_bloques(
     assert _esperar(client, aceptado.json()["job_id"])["status"] == "completed"
 
     texto = _texto_del_pdf(manager.root / analisis_id / "reporte.pdf")
-    assert etiqueta("portada_bloque", "es") in texto
+    assert "bloques de datos" not in texto
+    assert "ds_" not in texto, texto[:400]
 
 
 def test_un_analisis_sin_terminar_no_encola_ningun_reporte(

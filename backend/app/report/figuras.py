@@ -24,9 +24,9 @@ SECCION_RESUMEN = "resumen"
 #: Sección del documento donde van las figuras de la tabla de biomarcadores.
 SECCION_BIOMARCADORES = "biomarcadores"
 
-#: Tope de figuras embebidas por reporte (L6: dos hojas, máximo tres
-#: incrustaciones).
-MAXIMO_FIGURAS = 3
+#: Tope de figuras embebidas por reporte (L6; L21 lo sube a cuatro cuando
+#: el usuario pidió el plot de pesos de los biomarcadores).
+MAXIMO_FIGURAS = 4
 
 
 @dataclass(frozen=True)
@@ -82,6 +82,7 @@ MODELOS: dict[str, ModeloReporte] = {
             FiguraClave("circos", SECCION_RESUMEN, "figura_circos"),
             FiguraClave("network", SECCION_RESUMEN, "figura_network"),
             FiguraClave("heatmap", SECCION_BIOMARCADORES, "figura_heatmap"),
+            FiguraClave("biomarkers", SECCION_BIOMARCADORES, "figura_biomarkers"),
         ),
     ),
 }

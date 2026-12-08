@@ -500,9 +500,38 @@ def test_el_spec_y_el_progreso_son_completos_y_debuggeables(
     assert progress == {"stage": "figures", "index": 5, "total": 6}
 
 
-def test_la_api_no_importa_pythomics_models() -> None:
-    """S30: el proceso de FastAPI nunca carga el módulo analítico de R."""
-    assert "pythomics.models" not in sys.modules
+def test_la_api_no_importa_pythomics_models(tmp_path: Path) -> None:
+    """S30: el proceso de FastAPI nunca carga el módulo analítico de R.
+
+    Se mide en un proceso hijo: la aserción sobre `sys.modules` de pytest dependía
+    del orden de la suite (la librería arrastra `pythomics.models` desde
+    `pythomics/tools` desde `291d22c`, y cualquier test que corre un análisis en
+    proceso la violaba).
+    """
+    backend = Path(jobs.__file__).resolve().parents[1]
+    codigo = (
+        "import sys, app.api; "
+        "cargados = [m for m in sys.modules "
+        "if m == 'rpy2' or m.split('.')[0] == 'pythomics']; "
+        "print(sorted(cargados)); "
+        "sys.exit(1 if cargados else 0)"
+    )
+    entorno = dict(os.environ)
+    entorno["PYTHOMICS_DATA_DIR"] = str(tmp_path)
+    entorno["PYTHOMICS_API_TOKEN"] = entorno.get("PYTHOMICS_API_TOKEN", "0" * 32)
+
+    resultado = subprocess.run(
+        [sys.executable, "-c", codigo],
+        cwd=str(backend),
+        env=entorno,
+        capture_output=True,
+        text=True,
+    )
+
+    assert resultado.returncode == 0, (
+        f"el proceso de la API cargo modulos analiticos: {resultado.stdout}"
+        f"\n{resultado.stderr[-600:]}"
+    )
 
 
 def test_diablo_sin_variable_de_clase_no_se_acepta(

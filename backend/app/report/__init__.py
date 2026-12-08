@@ -41,6 +41,8 @@ def generar_reporte(
         narrativa: texto interpretativo del LLM. Sin él, la sección de
             interpretación es determinista.
         nombre_dataset: nombre real de la receta, si el backend lo resolvió.
+            El documento no lo imprime (S2): se acepta por compatibilidad
+            con el seam.
 
     Devuelve:
         ``{"destino": str, "paginas": int, "figuras_incluidas": int,

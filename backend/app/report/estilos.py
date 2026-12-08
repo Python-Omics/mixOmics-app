@@ -3,6 +3,10 @@
 La fuente es DejaVu Sans embebida: las figuras de matplotlib usan la misma
 familia, así que el documento y las figuras hablan la misma tipografía. Si
 el TTF no está (sistema sin el paquete de fuentes), se cae a Helvetica.
+
+La paleta del documento es negro y grises neutros (S3): la única cromía son
+las figuras incrustadas. El registro de la familia (S3b) es lo que hace que
+``<b>`` use la negrita de DejaVu y no un fallback de otra fuente.
 """
 
 from __future__ import annotations
@@ -35,16 +39,26 @@ MARGEN_DERECHO = 2 * cm
 ALTURA_PIE = 1.1 * cm
 
 #: Alto máximo de una figura: deja sitio para el pie de foto y la leyenda.
-ALTO_MAXIMO_FIGURA = 8.5 * cm
+#: La legibilidad manda sobre el conteo de hojas (S3).
+ALTO_MAXIMO_FIGURA = 12 * cm
 
-#: Colores del documento.
-COLOR_TITULO = colors.HexColor("#1F2933")
-COLOR_SECCION = colors.HexColor("#234E70")
-COLOR_TEXTO = colors.HexColor("#2B2B2B")
-COLOR_SUAVE = colors.HexColor("#6B7280")
-COLOR_FILA = colors.HexColor("#F2F6F8")
-COLOR_LINEA = colors.HexColor("#D6DEE3")
-COLOR_CABECERA = colors.HexColor("#234E70")
+#: Alto máximo de una figura cuando la sección trae varias.
+ALTO_MAXIMO_FIGURA_MULTIPLE = 9 * cm
+
+#: Alto máximo de una figura casi cuadrada: usa el ancho completo del texto
+#: y su alto sale de la proporción, así que puede pasarse del alto máximo.
+ALTO_MAXIMO_FIGURA_AMPLIA = 18 * cm
+
+#: Rango de proporción (ancho/alto) en el que una figura se considera
+#: cuadrada: es la que gana si el ancho del texto entero.
+ASPECTO_CUADRADO = (0.85, 1.2)
+
+#: Colores del documento: negro y grises neutros. Sin azul (S3).
+COLOR_NEGRO = colors.black
+COLOR_TEXTO = colors.HexColor("#1A1A1A")
+COLOR_SUAVE = colors.HexColor("#5A5A5A")
+COLOR_FILA = colors.HexColor("#F2F2F2")
+COLOR_LINEA = colors.HexColor("#D5D5D5")
 
 
 def _registrar(nombre: str, ruta: Path) -> None:
@@ -61,7 +75,19 @@ def registrar_fuentes() -> tuple[str, str]:
     _registrar(FUENTE, RUTA_DEJAVU)
     if RUTA_DEJAVU_NEGRITA.is_file():
         _registrar(FUENTE_NEGRITA, RUTA_DEJAVU_NEGRITA)
+        # S3b: sin esto, el ``<b>`` del markup resuelve a la fuente normal
+        # y el PDF empotra además un Helvetica de relleno.
+        pdfmetrics.registerFontFamily(
+            FUENTE,
+            normal=FUENTE,
+            bold=FUENTE_NEGRITA,
+            italic=FUENTE,
+            boldItalic=FUENTE_NEGRITA,
+        )
         return FUENTE, FUENTE_NEGRITA
+    pdfmetrics.registerFontFamily(
+        FUENTE, normal=FUENTE, bold=FUENTE, italic=FUENTE, boldItalic=FUENTE
+    )
     return FUENTE, FUENTE
 
 
@@ -72,33 +98,49 @@ def estilos() -> dict[str, ParagraphStyle]:
         "titulo": ParagraphStyle(
             "titulo",
             fontName=negrita,
-            fontSize=20,
-            leading=24,
-            textColor=COLOR_TITULO,
-            spaceAfter=4,
+            fontSize=18,
+            leading=22,
+            textColor=COLOR_NEGRO,
+            spaceAfter=2,
         ),
         "marca": ParagraphStyle(
             "marca",
             fontName=negrita,
             fontSize=9,
             leading=12,
-            textColor=COLOR_SECCION,
+            textColor=COLOR_NEGRO,
             spaceAfter=2,
         ),
         "subtitulo": ParagraphStyle(
             "subtitulo",
             fontName=normal,
-            fontSize=9.5,
-            leading=13,
+            fontSize=9,
+            leading=12,
             textColor=COLOR_SUAVE,
-            spaceAfter=20,
+            spaceAfter=8,
+        ),
+        "rotulo": ParagraphStyle(
+            "rotulo",
+            fontName=negrita,
+            fontSize=9,
+            leading=12,
+            textColor=COLOR_NEGRO,
+            spaceAfter=0,
+        ),
+        "valor": ParagraphStyle(
+            "valor",
+            fontName=normal,
+            fontSize=9,
+            leading=12,
+            textColor=COLOR_TEXTO,
+            spaceAfter=0,
         ),
         "detalle_rotulo": ParagraphStyle(
             "detalle_rotulo",
             fontName=negrita,
             fontSize=8.5,
             leading=11,
-            textColor=COLOR_SECCION,
+            textColor=COLOR_NEGRO,
             spaceAfter=2,
         ),
         "detalle": ParagraphStyle(
@@ -115,7 +157,7 @@ def estilos() -> dict[str, ParagraphStyle]:
             fontName=negrita,
             fontSize=13,
             leading=16,
-            textColor=COLOR_SECCION,
+            textColor=COLOR_NEGRO,
             spaceAfter=8,
         ),
         "cuerpo": ParagraphStyle(
@@ -154,7 +196,7 @@ def estilos() -> dict[str, ParagraphStyle]:
             fontName=negrita,
             fontSize=8,
             leading=10,
-            textColor=colors.white,
+            textColor=COLOR_NEGRO,
         ),
     }
 

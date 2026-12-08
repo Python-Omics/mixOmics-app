@@ -10,9 +10,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from app.report import generar_reporte
 from app.report import figuras as reglas
 from app.report.labels import etiqueta
+from test_report_pdf import _medidas_de_las_figuras as _medidas_de_las_figuras
 from test_report_pdf import _png as _png_minimo
 from test_report_pdf import _resultado as _resultado_de_prueba
 from test_report_pdf import _texto as _texto_del_pdf
@@ -41,6 +44,7 @@ def test_las_figuras_clave_de_cada_tipo_de_modelo_estan_en_un_solo_lugar() -> No
         "circos",
         "network",
         "heatmap",
+        "biomarkers",
     ]
     # D1: la ruta PCA no dibuja loading plot, así que la regla no lo pide.
     assert [f.clave for f in reglas.figuras_clave("PCA")] == ["pca"]
@@ -49,12 +53,13 @@ def test_las_figuras_clave_de_cada_tipo_de_modelo_estan_en_un_solo_lugar() -> No
     assert secciones["circos"] == reglas.SECCION_RESUMEN
     assert secciones["network"] == reglas.SECCION_RESUMEN
     assert secciones["heatmap"] == reglas.SECCION_BIOMARCADORES
+    assert secciones["biomarkers"] == reglas.SECCION_BIOMARCADORES
 
 
-def test_el_reporte_de_diablo_embebe_las_figuras_clave_y_no_el_panel_de_loadings(
+def test_el_reporte_de_diablo_embebe_el_panel_de_pesos_de_los_biomarcadores(
     tmp_path: Path,
 ) -> None:
-    """S7: el panel de loadings por bloque no va: es redundante con la tabla."""
+    """S22: el loading plot acompaña a la tabla de biomarcadores."""
     figuras = {clave: _png_real(clave, tmp_path) for clave in MEDIDAS_REALES}
 
     destino = tmp_path / "reporte.pdf"
@@ -64,12 +69,13 @@ def test_el_reporte_de_diablo_embebe_las_figuras_clave_y_no_el_panel_de_loadings
         figuras=figuras,
     )
 
-    assert salida["figuras_incluidas"] == 3
+    assert salida["figuras_incluidas"] == 4
     texto = _texto_del_pdf(destino)
     assert etiqueta("figura_circos", "es") in texto
     assert etiqueta("figura_network", "es") in texto
     assert etiqueta("figura_heatmap", "es") in texto
-    assert "biomarkers.png" not in texto
+    assert etiqueta("figura_biomarkers", "es") in texto
+    assert "biomarkers.png" in texto
 
 
 def test_el_reporte_de_pca_embebe_el_sample_plot(tmp_path: Path) -> None:
@@ -141,7 +147,7 @@ def test_una_figura_clave_ausente_deja_un_recuadro_visible_y_queda_registrada(
         figuras=figuras,
     )
 
-    assert salida["figuras_ausentes"] == ["heatmap"]
+    assert salida["figuras_ausentes"] == ["heatmap", "biomarkers"]
     texto = _texto_del_pdf(destino)
     assert etiqueta("figura_heatmap", "es") in texto
     assert "no disponible" in texto
@@ -211,7 +217,12 @@ def test_el_reporte_sin_figuras_avisa_de_cada_figura_clave(tmp_path: Path) -> No
     )
 
     assert salida["figuras_incluidas"] == 0
-    assert sorted(salida["figuras_ausentes"]) == ["circos", "heatmap", "network"]
+    assert sorted(salida["figuras_ausentes"]) == [
+        "biomarkers",
+        "circos",
+        "heatmap",
+        "network",
+    ]
 
 
 def test_un_pca_de_varios_bloques_incrusta_dos_sample_plots(tmp_path: Path) -> None:
@@ -338,7 +349,10 @@ def test_la_regla_sigue_sirviendo_con_un_resultado_minimo() -> None:
         "circos",
         "network",
     ]
-    assert [entrada.figura.clave for entrada in seleccion.biomarcadores] == ["heatmap"]
+    assert [entrada.figura.clave for entrada in seleccion.biomarcadores] == [
+        "heatmap",
+        "biomarkers",
+    ]
     assert reglas.seleccionar({}, None).resumen == ()
 
 
@@ -352,7 +366,7 @@ def test_la_clave_de_una_figura_tolera_el_nombre_del_archivo(tmp_path: Path) -> 
     )
 
     assert seleccion.resumen[0].ruta == figura
-    assert seleccion.ausentes == ("network", "heatmap")
+    assert seleccion.ausentes == ("network", "heatmap", "biomarkers")
 
 
 def test_un_modelo_desconocido_no_rompe_el_reporte(tmp_path: Path) -> None:
@@ -388,3 +402,65 @@ def test_una_figura_ilegible_no_rompe_el_reporte(tmp_path: Path) -> None:
     assert "circos" in salida["figuras_ausentes"]
     texto = _texto_del_pdf(destino)
     assert etiqueta("figura_circos", "es") in texto
+
+
+# ---------------------------------------------------------------------------
+# T7: las figuras ocupan mas espacio (S3)
+# ---------------------------------------------------------------------------
+
+
+def test_una_figura_sola_en_su_seccion_llega_al_alto_maximo(tmp_path: Path) -> None:
+    """S3: sola en su sección, la figura usa el alto máximo y el ancho del texto."""
+    destino = tmp_path / "reporte.pdf"
+    generar_reporte(
+        resultado=_resultado_de_prueba(),
+        destino=destino,
+        figuras={"network": _png_real("network", tmp_path)},
+    )
+
+    medidas = _medidas_de_las_figuras(destino)
+    assert len(medidas) == 1
+    ancho, alto = medidas[0]
+    assert 11.5 <= alto <= 12.1
+    assert ancho == pytest.approx(17.0, abs=0.05)
+
+
+def test_varias_figuras_en_una_seccion_comparten_el_alto_menor(
+    tmp_path: Path,
+) -> None:
+    """S3: con varias figuras en la sección, la panorámica baja a 9 cm."""
+    figuras = {
+        "circos": _png_real("circos", tmp_path),
+        "network": _png_real("network", tmp_path),
+    }
+
+    destino = tmp_path / "reporte.pdf"
+    generar_reporte(
+        resultado=_resultado_de_prueba(),
+        destino=destino,
+        figuras=figuras,
+    )
+
+    medidas = _medidas_de_las_figuras(destino)
+    assert len(medidas) == 2
+    alturas = sorted(alto for _ancho, alto in medidas)
+    assert alturas[0] == pytest.approx(9.0, abs=0.05)
+
+
+def test_una_figura_casi_cuadrada_usa_el_ancho_completo_del_texto(
+    tmp_path: Path,
+) -> None:
+    """S3: la casi cuadrada gana con el ancho entero, no con el alto."""
+    destino = tmp_path / "reporte.pdf"
+    generar_reporte(
+        resultado=_resultado_de_prueba(),
+        destino=destino,
+        figuras={"circos": _png_real("circos", tmp_path)},
+    )
+
+    medidas = _medidas_de_las_figuras(destino)
+    assert len(medidas) == 1
+    ancho, alto = medidas[0]
+    assert ancho == pytest.approx(17.0, abs=0.05)
+    assert alto > 12.0
+

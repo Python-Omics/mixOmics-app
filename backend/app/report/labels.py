@@ -12,7 +12,7 @@ IDIOMAS = ("es", "en")
 
 #: Rótulos del documento: clave -> {idioma: texto}.
 ETIQUETAS: dict[str, dict[str, str]] = {
-    # --- Portada ---
+    # --- Encabezado de la primera hoja (S2: no hay portada) ---
     "titulo": {
         "es": "Reporte de análisis multi-ómico",
         "en": "Multi-omics analysis report",
@@ -21,12 +21,9 @@ ETIQUETAS: dict[str, dict[str, str]] = {
         "es": "Análisis local: los datos no salen de este equipo",
         "en": "Local analysis: no data leaves this machine",
     },
-    "portada_dataset": {"es": "Dataset", "en": "Dataset"},
-    "portada_bloque": {"es": "1 bloque de datos", "en": "1 data block"},
-    "portada_bloques": {"es": "{n} bloques de datos", "en": "{n} data blocks"},
-    "portada_modelo": {"es": "Tipo de análisis", "en": "Analysis type"},
-    "portada_fecha": {"es": "Fecha del análisis", "en": "Analysis date"},
-    "portada_version": {"es": "Versión de Pythomics", "en": "Pythomics version"},
+    "encabezado_modelo": {"es": "Tipo de análisis", "en": "Analysis type"},
+    "encabezado_fecha": {"es": "Fecha del análisis", "en": "Analysis date"},
+    "encabezado_version": {"es": "Versión de Pythomics", "en": "Pythomics version"},
     # --- Secciones ---
     "seccion_resumen": {"es": "Resumen del pipeline", "en": "Pipeline summary"},
     "seccion_biomarcadores": {"es": "Biomarcadores", "en": "Biomarkers"},
@@ -104,10 +101,6 @@ ETIQUETAS: dict[str, dict[str, str]] = {
     "rotulo_semilla": {"es": "Semilla", "en": "Seed"},
     "rotulo_versiones": {"es": "Versiones", "en": "Versions"},
     "rotulo_parametros": {"es": "Parámetros efectivos", "en": "Effective parameters"},
-    "rotulo_archivos": {
-        "es": "Huellas SHA-256 de los archivos de datos",
-        "en": "SHA-256 fingerprints of the data files",
-    },
     "rotulo_dpi": {"es": "Resolución de las figuras", "en": "Figure resolution"},
     "rotulo_paleta": {"es": "Paleta", "en": "Palette"},
     "rotulo_fecha": {"es": "Generado", "en": "Generated"},

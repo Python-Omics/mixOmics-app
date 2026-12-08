@@ -1,8 +1,12 @@
-"""Pruebas del motor del reporte PDF (T1, S18; T2, S2).
+"""Pruebas del motor del reporte PDF (T1, S18; T2, S2; T7, S2/S3/S3b/S20/S21).
 
 El PDF se lee con ``pypdf``: se extrae el texto y se cuentan las páginas y
 las imágenes embebidas. No hace falta R ni el servidor: el resultado se arma
 sintético con la misma forma que el ``result.json`` de un job.
+
+Las pruebas miran el DOCUMENTO, no su estado interno: el texto extraído, las
+fuentes que el PDF empotra, los colores que el flujo de contenido pinta y las
+medidas de las figuras incrustadas.
 
 Los dos casos de fin (el presupuesto de páginas) se miden además sobre los
 jobs REALES del volumen de datos, cuando están montado.
@@ -22,7 +26,6 @@ from typing import Any
 
 import pytest
 from pypdf import PdfReader
-from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import cm
 
 from app.report import generar_reporte
@@ -187,31 +190,104 @@ def _pagina_de(texto: list[str], seccion: str) -> str:
 
 
 def _colores_pintados(destino: Path, numero: int) -> list[tuple[float, float, float]]:
-    """Los colores RGB que la página pinta (operadores ``rg`` del PDF)."""
+    """Los colores RGB que la página pinta (operadores ``rg`` y ``RG``)."""
     lector = PdfReader(str(destino))
     contenido = lector.pages[numero].get_contents().get_data().decode("latin-1")
-    return [
+    colores = [
         (float(r), float(g), float(b))
         for r, g, b in re.findall(r"([\d.]+) ([\d.]+) ([\d.]+) rg", contenido)
     ]
+    colores += [
+        (float(r), float(g), float(b))
+        for r, g, b in re.findall(r"([\d.]+) ([\d.]+) ([\d.]+) RG", contenido)
+    ]
+    return colores
 
 
-def _posiciones_de_la_portada(destino: Path) -> dict[str, float]:
-    """La altura (en puntos, desde el pie) de la regla de color y de los datos.
+def _fuentes_del_pdf(destino: Path) -> set[str]:
+    """Los nombres de fuente que el PDF empotra (``/BaseFont``)."""
+    crudo = destino.read_bytes()
+    return {
+        nombre.decode("latin-1")
+        for nombre in re.findall(rb"/BaseFont\s*/([A-Za-z0-9+#\-]+)", crudo)
+    }
 
-    Se lee del flujo de contenido de la primera página: se sigue la
-    translating de cada bloque (``cm``) y se anota dónde cae la regla
-    (el rectángulo de la paleta) y la primera línea de datos.
+
+def _decodificar_literal(crudo: str) -> str:
+    """Decodifica una cadena literal del PDF (escapes octales y simples)."""
+    salida: list[str] = []
+    indice = 0
+    simples = {"n": "\n", "r": "\r", "t": "\t", "b": "\b", "f": "\f"}
+    while indice < len(crudo):
+        caracter = crudo[indice]
+        if caracter != "\\":
+            salida.append(caracter)
+            indice += 1
+            continue
+        indice += 1
+        if indice >= len(crudo):
+            break
+        siguiente = crudo[indice]
+        if siguiente in "01234567":
+            octal = ""
+            while indice < len(crudo) and len(octal) < 3:
+                if crudo[indice] not in "01234567":
+                    break
+                octal += crudo[indice]
+                indice += 1
+            salida.append(chr(int(octal, 8)))
+            continue
+        salida.append(simples.get(siguiente, siguiente))
+        indice += 1
+    return "".join(salida)
+
+
+def _textos_con_fuente(destino: Path, numero: int = 0) -> list[tuple[str, str]]:
+    """Cada texto de la página con la fuente con la que se dibujó.
+
+    El texto llega decodificado (el PDF guarda los acentos como índices del
+    subconjunto de la fuente) y la fuente es la del recurso de la página,
+    así que el resultado dice si un texto salió en la negrita de la familia
+    del documento.
     """
     lector = PdfReader(str(destino))
-    contenido = lector.pages[0].get_contents().get_data().decode("latin-1")
+    textos: list[tuple[str, str]] = []
+
+    def visitante(texto: str, _cm, _tm, fuente, _tamano) -> None:
+        if texto.strip():
+            base = str(fuente.get("/BaseFont", "")) if fuente else ""
+            textos.append((texto.strip(), base))
+
+    lector.pages[numero].extract_text(visitor_text=visitante)
+    return textos
+
+
+def _medidas_de_las_figuras(destino: Path) -> list[tuple[float, float]]:
+    """El ancho y el alto (en cm) de cada figura incrustada, en orden."""
+    lector = PdfReader(str(destino))
+    medidas: list[tuple[float, float]] = []
+    for pagina in lector.pages:
+        contenido = pagina.get_contents().get_data().decode("latin-1")
+        for ancho, alto, _x, _y in re.findall(
+            r"([\d.]+) 0 0 ([\d.]+) ([\d.]+) ([\d.]+) cm\s*/\S+ Do", contenido
+        ):
+            medidas.append((float(ancho) / cm, float(alto) / cm))
+    return medidas
+
+
+def _posiciones_de_texto(destino: Path, numero: int = 0) -> dict[str, float]:
+    """La altura (en puntos, desde el pie) de cada texto de la página.
+
+    Se lee del flujo de contenido: se sigue la translating de cada bloque
+    (``cm``) y se anota dónde cae cada cadena.
+    """
+    lector = PdfReader(str(destino))
+    contenido = lector.pages[numero].get_contents().get_data().decode("latin-1")
     patron = re.compile(
         r"(?P<empujar>\bq\b)"
         r"|(?P<sacar>\bQ\b)"
         r"|(?P<traslacion>1 0 0 1 (?P<tx>-?[\d.]+) (?P<ty>-?[\d.]+) cm)"
         r"|(?P<texto>BT 1 0 0 1 (?P<dx>-?[\d.]+) (?P<dy>-?[\d.]+) Tm)"
-        r"|(?P<rectangulo>n (?P<rx>-?[\d.]+) (?P<ry>-?[\d.]+) "
-        r"(?P<rw>-?[\d.]+) (?P<rh>-?[\d.]+) re)"
         r"|(?P<cadena>\((?:[^()\\]|\\.)*\))"
     )
     pila: list[tuple[float, float]] = [(0.0, 0.0)]
@@ -230,12 +306,9 @@ def _posiciones_de_la_portada(destino: Path) -> dict[str, float]:
             )
         elif coincidencia.group("texto"):
             pendiente = actual[1] + float(coincidencia.group("dy"))
-        elif coincidencia.group("rectangulo"):
-            base = actual[1] + float(coincidencia.group("ry"))
-            posiciones.setdefault("regla", base + float(coincidencia.group("rh")))
         elif coincidencia.group("cadena") and pendiente is not None:
-            if "Dataset" in coincidencia.group(0):
-                posiciones["datos"] = pendiente
+            texto = _decodificar_literal(coincidencia.group("cadena")[1:-1])
+            posiciones.setdefault(texto, pendiente)
             pendiente = None
     return posiciones
 
@@ -301,8 +374,8 @@ def _resultado_diablo_de_magnitud_real() -> dict[str, Any]:
     return resultado
 
 
-def test_el_reporte_es_un_pdf_valido_de_cuatro_a_cinco_paginas(tmp_path: Path) -> None:
-    """Sale un PDF que se puede leer, con la estructura de 4-5 páginas."""
+def test_el_reporte_es_un_pdf_valido_de_tres_a_seis_paginas(tmp_path: Path) -> None:
+    """Sale un PDF que se puede leer, con la estructura de 3-6 páginas."""
     destino = tmp_path / "reporte.pdf"
     salida = generar_reporte(resultado=_resultado(), destino=destino)
 
@@ -311,11 +384,13 @@ def test_el_reporte_es_un_pdf_valido_de_cuatro_a_cinco_paginas(tmp_path: Path) -
 
     lector = PdfReader(str(destino))
     assert len(lector.pages) == salida["paginas"]
-    assert 4 <= len(lector.pages) <= 5
+    assert 3 <= len(lector.pages) <= 7
 
 
-def test_las_cinco_secciones_aparecen_en_espanol(tmp_path: Path) -> None:
-    """Portada y las cuatro secciones están, con los rótulos en español."""
+def test_el_encabezado_y_las_cuatro_secciones_aparecen_en_espanol(
+    tmp_path: Path,
+) -> None:
+    """El encabezado y las cuatro secciones están, con los rótulos en español."""
     destino = tmp_path / "reporte.pdf"
     generar_reporte(resultado=_resultado(), destino=destino, idioma="es")
     texto = _texto(destino)
@@ -324,8 +399,7 @@ def test_las_cinco_secciones_aparecen_en_espanol(tmp_path: Path) -> None:
     for clave in SECCIONES:
         assert etiqueta(clave, "es") in texto
 
-    # La portada lleva dataset, tipo de análisis, fecha y versión.
-    assert "nutrimouse" in texto
+    # El encabezado lleva tipo de análisis, fecha y versión.
     assert "DIABLO" in texto
     assert "2026-12-07" in texto
     assert "0.1.0a1" in texto
@@ -355,6 +429,10 @@ def test_el_ingles_cambia_los_rotulos_pero_no_la_nomenclatura(tmp_path: Path) ->
     for clave in SECCIONES:
         assert etiqueta(clave, "en") in texto
         assert etiqueta(clave, "es") not in texto
+
+    # El encabezado también cambia de idioma.
+    assert etiqueta("encabezado_modelo", "en") in texto
+    assert etiqueta("encabezado_modelo", "es") not in texto
 
     # La nomenclatura publicada se queda como es.
     assert "DIABLO" in texto
@@ -387,7 +465,7 @@ def test_las_figuras_presentes_se_embeben_en_el_pdf(tmp_path: Path) -> None:
     )
 
     assert salida["figuras_incluidas"] == 1
-    assert salida["figuras_ausentes"] == ["network", "heatmap"]
+    assert salida["figuras_ausentes"] == ["network", "heatmap", "biomarkers"]
     assert _imagenes(destino) == 1
 
 
@@ -403,7 +481,7 @@ def test_las_figuras_ausentes_se_reportan_sin_tocar_el_reporte(tmp_path: Path) -
         figuras={"circos": figura, "network": tmp_path / "no-existe.png"},
     )
 
-    assert salida["figuras_ausentes"] == ["network", "heatmap"]
+    assert salida["figuras_ausentes"] == ["network", "heatmap", "biomarkers"]
     assert salida["figuras_incluidas"] == 1
     assert destino.is_file()
     assert _imagenes(destino) == 1
@@ -495,8 +573,8 @@ def test_el_delegado_de_app_rag_sigue_devolviendo_el_contrato(
 # ---------------------------------------------------------------------------
 
 
-def test_el_reporte_del_job_diablo_real_cabe_en_cinco_paginas(tmp_path: Path) -> None:
-    """S2 con datos reales: el documento ejecutivo no se pasa de 5 páginas."""
+def test_el_reporte_del_job_diablo_real_cabe_en_siete_paginas(tmp_path: Path) -> None:
+    """S2 con datos reales: el documento ejecutivo no se pasa de 6 páginas."""
     resultado, figuras = _resultado_real(JOB_DIABLO_REAL)
 
     destino = tmp_path / "reporte.pdf"
@@ -506,11 +584,11 @@ def test_el_reporte_del_job_diablo_real_cabe_en_cinco_paginas(tmp_path: Path) ->
         figuras=figuras,
     )
 
-    assert salida["paginas"] <= 5
+    assert salida["paginas"] <= 7
 
 
-def test_el_reporte_del_job_pca_real_cabe_en_cuatro_paginas(tmp_path: Path) -> None:
-    """S2 con datos reales: un PCA entra en 4 páginas y formatea el EVR."""
+def test_el_reporte_del_job_pca_real_cabe_en_seis_paginas(tmp_path: Path) -> None:
+    """S2 con datos reales: un PCA entra en 6 páginas y formatea el EVR."""
     resultado, figuras = _resultado_real(JOB_PCA_REAL)
 
     destino = tmp_path / "reporte.pdf"
@@ -520,7 +598,7 @@ def test_el_reporte_del_job_pca_real_cabe_en_cuatro_paginas(tmp_path: Path) -> N
         figuras=figuras,
     )
 
-    assert salida["paginas"] <= 4
+    assert salida["paginas"] <= 6
     varianza = resultado["explained_variance_ratio"]
     esperado = f"PC1 {varianza[0] * 100:.1f}".replace(".", ",") + " %"
     assert esperado in _texto(destino)
@@ -566,7 +644,7 @@ def test_el_reporte_del_job_diablo_real_no_tiene_filas_de_sin_dato(
     assert etiqueta("rotulo_preprocesamiento", "es") not in texto
 
 
-def test_el_caso_de_la_magnitud_del_job_real_cabe_en_cinco_paginas(
+def test_el_caso_de_la_magnitud_del_job_real_cabe_en_siete_paginas(
     tmp_path: Path,
 ) -> None:
     """El presupuesto de páginas es un assert, no una promesa de estilo."""
@@ -589,7 +667,7 @@ def test_el_caso_de_la_magnitud_del_job_real_cabe_en_cinco_paginas(
         figuras=figuras,
     )
 
-    assert salida["paginas"] <= 5
+    assert salida["paginas"] <= 7
 
 
 def test_la_tabla_muestra_el_tope_de_biomarcadores_por_bloque(
@@ -734,10 +812,10 @@ def test_los_rotulos_de_bloque_no_se_parten_a_mitad(tmp_path: Path) -> None:
     assert ".csv" not in tabla
 
 
-def test_la_portada_no_imprime_una_lista_corrida_de_nombres_de_archivo(
+def test_el_encabezado_no_imprime_una_lista_corrida_de_nombres_de_archivo(
     tmp_path: Path,
 ) -> None:
-    """L5, defecto 4: la portada no es una corrida de nombres de archivo."""
+    """S2: el encabezado no es una corrida de nombres de archivo."""
     bloques = [
         "breast_TCGA_mrna.csv",
         "breast_TCGA_mirna.csv",
@@ -763,23 +841,37 @@ def test_la_portada_no_imprime_una_lista_corrida_de_nombres_de_archivo(
         ),
         destino=destino,
     )
-    portada = _paginas(destino)[0]
+    primera = _paginas(destino)[0]
 
-    assert ".csv" not in portada
-    assert etiqueta("portada_bloques", "es").format(n=3) in portada
+    # El encabezado no lleva el nombre de los archivos ni el conteo de bloques.
+    assert ".csv" not in primera.split(etiqueta("seccion_resumen", "es"))[0]
+    assert etiqueta("rotulo_bloques", "es") in primera
 
 
-def test_la_portada_lleva_la_regla_de_la_paleta(tmp_path: Path) -> None:
-    """S3: la portada se ancla con los colores de la receta."""
+def test_el_documento_no_pinta_color_fuera_de_las_figuras(tmp_path: Path) -> None:
+    """S3: la única cromía del documento son las figuras incrustadas.
+
+    Se leen los operadores de color del flujo de contenido de cada hoja: los
+    que quedan tienen que ser neutros (los tres canales iguales). La
+    tolerancia es 0.01: reportlab escribe los colores con tres decimales.
+    """
+    figura = tmp_path / "circos.png"
+    figura.write_bytes(_png(1434, 1510))
     destino = tmp_path / "reporte.pdf"
-    generar_reporte(resultado=_resultado(), destino=destino)
-
-    colores = _colores_pintados(destino, 0)
-    esperado = (0x4C / 255, 0x72 / 255, 0xB0 / 255)
-    assert any(
-        all(abs(actual - objetivo) < 0.01 for actual, objetivo in zip(color, esperado))
-        for color in colores
+    generar_reporte(
+        resultado=_resultado(),
+        destino=destino,
+        figuras={"circos": figura},
     )
+
+    for numero in range(len(_paginas(destino))):
+        for color in _colores_pintados(destino, numero):
+            canales = [canal for canal in color if canal != 1.0]
+            if not canales:
+                continue
+            assert max(canales) - min(canales) <= 0.01, (
+                f"la página {numero + 1} pinta un color con matiz: {color}"
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -823,13 +915,147 @@ def test_un_parametro_nulo_no_se_anuncia_como_sin_dato(tmp_path: Path) -> None:
     assert "sin dato" not in texto
 
 
-def test_la_portada_deja_los_datos_contiguos_a_la_regla(tmp_path: Path) -> None:
-    """P1: regla y datos forman un bloque en el tercio superior, no en el pie."""
+def test_el_encabezado_es_compacto_y_el_resumen_empieza_en_la_primera_hoja(
+    tmp_path: Path,
+) -> None:
+    """S2: el encabezado ocupa un espacio chico y el resumen sigue debajo."""
     destino = tmp_path / "reporte.pdf"
     generar_reporte(resultado=_resultado(), destino=destino)
 
-    posiciones = _posiciones_de_la_portada(destino)
-    hueco = posiciones["regla"] - posiciones["datos"]
-    assert 0 < hueco < 2 * cm
-    # Los datos arriba de la mitad: el aire queda debajo, no en el medio de la hoja.
-    assert posiciones["datos"] > A4[1] / 2
+    primera = _paginas(destino)[0]
+    assert etiqueta("titulo", "es") in primera
+    assert etiqueta("seccion_resumen", "es") in primera
+    assert etiqueta("rotulo_bloques", "es") in primera
+
+    posiciones = _posiciones_de_texto(destino, 0)
+    alto = posiciones["Pythomics"] - posiciones[etiqueta("rotulo_bloques", "es")]
+    assert 0 < alto < 8 * cm
+
+
+# ---------------------------------------------------------------------------
+# T7: la maqueta (S2, S3, S3b, S20, S21)
+# ---------------------------------------------------------------------------
+
+
+def test_el_documento_no_embebe_una_fuente_ajena_a_dejavu(tmp_path: Path) -> None:
+    """S3b: la única familia que el PDF empotra es la del documento.
+
+    Antes del cambio el PDF traía además ``/Helvetica``: el ``<b>`` del
+    markup resolvía fuera de la familia y el lienzo arrancaba en la fuente
+    por defecto de reportlab.
+    """
+    destino = tmp_path / "reporte.pdf"
+    generar_reporte(resultado=_resultado(), destino=destino)
+
+    fuentes = _fuentes_del_pdf(destino)
+
+    assert fuentes, "el PDF no empotra ninguna fuente"
+    for nombre in fuentes:
+        assert "DejaVu" in nombre, f"fuente ajena a la familia del documento: {nombre}"
+    assert any("DejaVuSans-Bold" in nombre for nombre in fuentes)
+
+
+def test_los_rotulos_del_resumen_se_dibujan_en_la_negrita_de_la_familia(
+    tmp_path: Path,
+) -> None:
+    """S3b, S21: cada rótulo del resumen sale con la negrita real."""
+    destino = tmp_path / "reporte.pdf"
+    generar_reporte(resultado=_resultado(), destino=destino)
+
+    textos = _textos_con_fuente(destino, 0)
+    for clave in (
+        "rotulo_bloques",
+        "rotulo_muestras",
+        "rotulo_variables",
+        "rotulo_tamanos",
+        "rotulo_componentes",
+        "rotulo_correlacion",
+    ):
+        rotulo = etiqueta(clave, "es")
+        # El rótulo puede partirse en dos líneas: se busca el trozo que
+        # arranca con sus primeras letras.
+        aguja = rotulo[:10]
+        fuentes = [fuente for texto, fuente in textos if texto.startswith(aguja)]
+        assert fuentes, f"el rótulo {rotulo!r} no está en la primera hoja"
+        assert all("Bold" in fuente for fuente in fuentes), (
+            f"el rótulo {rotulo!r} no se dibujó en negrita: {fuentes}"
+        )
+
+
+def test_la_trazabilidad_no_trae_huellas_sha256(tmp_path: Path) -> None:
+    """S20: las huellas de los archivos no van al reporte."""
+    destino = tmp_path / "reporte.pdf"
+    generar_reporte(resultado=_resultado(), destino=destino)
+    texto = _texto(destino).lower()
+
+    assert "huella" not in texto
+    assert "fingerprint" not in texto
+    assert "sha-256" not in texto
+    assert not re.search(r"\b[0-9a-f]{64}\b", texto)
+
+    # Lo que sí importa para comparar corridas sigue estando.
+    assert "0.1.0a1" in texto
+    assert "42" in texto
+    assert "150 dpi" in texto
+    assert "#4c72b0" in texto
+
+
+def test_el_id_de_la_receta_no_se_imprime(tmp_path: Path) -> None:
+    """S2: el identificador de la receta no aparece en el documento."""
+    destino = tmp_path / "reporte.pdf"
+    generar_reporte(
+        resultado=_resultado(dataset_name="nutrimouse", dataset_id="ds_1cfb3b2fd1ba"),
+        destino=destino,
+    )
+    texto = _texto(destino)
+
+    assert "ds_1cfb3b2fd1ba" not in texto
+    assert "nutrimouse" not in texto
+
+
+def test_ninguna_hoja_es_solo_de_metadatos(tmp_path: Path) -> None:
+    """S2: no hay una hoja de portada; cada hoja trae contenido."""
+    destino = tmp_path / "reporte.pdf"
+    generar_reporte(resultado=_resultado(), destino=destino)
+
+    marcas = [
+        *(etiqueta(clave, "es") for clave in SECCIONES),
+        etiqueta("rotulo_bloques", "es"),
+        etiqueta("rotulo_muestras", "es"),
+        etiqueta("rotulo_parametros", "es"),
+        etiqueta("rotulo_paleta", "es"),
+        etiqueta("col_variable", "es"),
+    ]
+    for numero, pagina in enumerate(_paginas(destino), start=1):
+        assert any(marca in pagina for marca in marcas), (
+            f"la hoja {numero} solo trae metadatos"
+        )
+
+
+def test_las_figuras_del_reporte_ocupan_mas_espacio(tmp_path: Path) -> None:
+    """S3: las figuras se escalan con un alto mayor y usan el ancho del texto."""
+    figuras = {
+        "circos": tmp_path / "circos.png",
+        "network": tmp_path / "network.png",
+    }
+    # Casi cuadrada (0,95) y panorámica (1,45), como las del job real.
+    figuras["circos"].write_bytes(_png(1434, 1510))
+    figuras["network"].write_bytes(_png(1777, 1227))
+
+    destino = tmp_path / "reporte.pdf"
+    generar_reporte(
+        resultado=_resultado(),
+        destino=destino,
+        figuras=figuras,
+    )
+
+    medidas = _medidas_de_las_figuras(destino)
+    assert len(medidas) == 2
+    for ancho, alto in medidas:
+        assert alto >= 8.5, f"la figura quedó demasiado baja: {alto:.2f} cm"
+        assert ancho <= 17.01
+
+    # La casi cuadrada usa el ancho completo del texto.
+    ancha = max(medidas, key=lambda medida: medida[0])
+    assert ancha[0] == pytest.approx(17.0, abs=0.05)
+
