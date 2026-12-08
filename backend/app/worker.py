@@ -2402,7 +2402,11 @@ def run_report_job(spec: ReportJobSpec) -> None:
 
     narrativa = None
     if spec.include_llm_narrative:
-        narrativa = _narrativa_del_llm(spec.analysis_job_id, spec.language)
+        narrativa = _narrativa_del_llm(
+            spec.analysis_job_id,
+            spec.language,
+            api_key=os.environ.get("PYTHOMICS_LLM_KEY") or None,
+        )
 
     _write_progress(progress_path, "figures")
     meta = generar_reporte(
@@ -2457,10 +2461,12 @@ def _avisos_de_figuras(resultado: dict, directorio: Path) -> list[FigureWarning]
     return avisos
 
 
-def _narrativa_del_llm(job_id: str, idioma: str) -> str:
+def _narrativa_del_llm(job_id: str, idioma: str, api_key: str | None = None) -> str:
     """La narrativa interpretativa del LLM, si el stack RAG está disponible.
 
     El prompt vive en ``app.rag.report``: se reutiliza en vez de duplicarlo.
+    El proveedor lo elige el usuario y vive en el archivo de configuración del
+    directorio de datos (el subproceso lo lee de ahí).
     """
     try:
         from app.rag.report import _build_narrative
@@ -2470,7 +2476,33 @@ def _narrativa_del_llm(job_id: str, idioma: str) -> str:
             detail={"reason": str(exc)},
         ) from exc
 
-    return _build_narrative(job_id, idioma)
+    cliente = _cliente_del_llm_configurado(api_key)
+    return _build_narrative(job_id, idioma, proveedor=cliente)
+
+
+def _cliente_del_llm_configurado(api_key: str | None = None):
+    """El cliente del proveedor configurado, o None para usar el de por defecto."""
+    try:
+        from app.llm.config import leer_configuracion, resolver_proveedor
+        from app.llm.proveedores import construir_llm
+        from app.rag.config import get_settings
+    except ModuleNotFoundError:
+        return None
+
+    configuracion = leer_configuracion()
+    proveedor = resolver_proveedor(configuracion, api_key=api_key)
+    if proveedor is None:
+        return None
+
+    cfg = get_settings()
+    return construir_llm(
+        proveedor,
+        modelo=configuracion.modelo,
+        api_key=api_key,
+        timeout=cfg.request_timeout,
+        max_tokens=cfg.max_tokens,
+        temperatura=cfg.temperature,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:

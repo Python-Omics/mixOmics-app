@@ -28,6 +28,9 @@ python-multipart
 llama-index-core>=0.11.0
 llama-index-llms-ollama>=0.3.0
 llama-index-embeddings-huggingface>=0.3.0
+# Cliente OpenAI-compatible: sirve para Ollama (por su endpoint /v1) y para
+# los proveedores remotos (OpenRouter, OpenAI, Groq) cambiando base_url.
+llama-index-llms-openai>=0.9.1
 llama-index-readers-file>=0.2.0  # lectores de PDF/TXT para SimpleDirectoryReader
 sentence-transformers>=3.0.0
 reportlab>=4.0.0

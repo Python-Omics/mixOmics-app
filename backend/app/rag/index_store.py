@@ -27,6 +27,9 @@ def configure_llama_index() -> None:
         base_url=cfg.ollama_base_url,
         request_timeout=cfg.request_timeout,
         temperature=cfg.temperature,
+        # Sin tope de salida, un modelo en CPU se pasa del timeout y el
+        # reporte queda sin narrativa (medido: ~10 tok/s).
+        additional_kwargs={"num_predict": cfg.max_tokens},
     )
     Settings.embed_model = HuggingFaceEmbedding(model_name=cfg.embed_model_name)
     Settings.node_parser = SentenceSplitter(

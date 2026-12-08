@@ -32,9 +32,18 @@
       "status": 201,
       "body": {
         "blocks": [
-          { "name": "nutrimouse_gene.csv", "role": "block" },
-          { "name": "nutrimouse_lipid.csv", "role": "block" },
-          { "name": "nutrimouse_meta.csv", "role": "metadata" }
+          {
+            "name": "nutrimouse_gene.csv",
+            "role": "block"
+          },
+          {
+            "name": "nutrimouse_lipid.csv",
+            "role": "block"
+          },
+          {
+            "name": "nutrimouse_meta.csv",
+            "role": "metadata"
+          }
         ]
       }
     },
@@ -102,7 +111,10 @@
           "wt": "#3cb44b",
           "ppar": "#e6194b"
         },
-        "link_colors": ["#e6194b", "#4363d8"],
+        "link_colors": [
+          "#e6194b",
+          "#4363d8"
+        ],
         "cmap": "coolwarm"
       }
     },
@@ -139,8 +151,14 @@
           "column": "genotype"
         },
         "keepX": {
-          "nutrimouse_gene.csv": [10, 10],
-          "nutrimouse_lipid.csv": [10, 10]
+          "nutrimouse_gene.csv": [
+            10,
+            10
+          ],
+          "nutrimouse_lipid.csv": [
+            10,
+            10
+          ]
         }
       }
     },
@@ -163,102 +181,327 @@
       "path": "/v1/artefactos/{analysis_job_id}/reporte.pdf",
       "status": 200,
       "body": {}
+    },
+    {
+      "name": "listLLMProviders",
+      "descripcion": "Los proveedores de LLM que la app conoce (locales y remotos). No manda ningun dato del analisis.",
+      "method": "GET",
+      "path": "/v1/llm/proveedores",
+      "status": 200,
+      "body": null
+    },
+    {
+      "name": "listLLMModels",
+      "descripcion": "Los modelos que ofrece un proveedor. La API key de los remotos viaja por cabecera, nunca en el cuerpo.",
+      "method": "GET",
+      "path": "/v1/llm/modelos",
+      "status": 200,
+      "body": null
+    },
+    {
+      "name": "getLLMConfig",
+      "descripcion": "La eleccion actual de proveedor y modelo. No incluye la API key: esa no se guarda en el backend.",
+      "method": "GET",
+      "path": "/v1/llm/config",
+      "status": 200,
+      "body": null
+    },
+    {
+      "name": "setLLMConfig",
+      "descripcion": "Guarda la eleccion de proveedor y modelo. Sin API key: RNF-S-1.",
+      "method": "POST",
+      "path": "/v1/llm/config",
+      "status": 200,
+      "body": {
+        "proveedor": "ollama",
+        "modelo": "qwen2.5:1.5b"
+      }
     }
   ],
   "responses": {
     "upload": {
       "descripcion": "Resumen de la ingesta de un bloque (POST /v1/archivos/).",
-      "match": [{ "method": "POST", "path": "/v1/archivos/" }],
+      "match": [
+        {
+          "method": "POST",
+          "path": "/v1/archivos/"
+        }
+      ],
       "fields": [
-        { "path": "block.name", "kind": "string" },
-        { "path": "block.filename", "kind": "string" },
-        { "path": "block.n_samples", "kind": "integer" },
-        { "path": "block.n_variables", "kind": "integer" },
-        { "path": "block.n_numeric_variables", "kind": "integer" },
-        { "path": "block.columns", "kind": "array" },
-        { "path": "block.sample_id_column", "kind": "string" },
-        { "path": "warnings", "kind": "array" },
-        { "path": "preview.columns", "kind": "array" },
-        { "path": "preview.rows", "kind": "array" }
+        {
+          "path": "block.name",
+          "kind": "string"
+        },
+        {
+          "path": "block.filename",
+          "kind": "string"
+        },
+        {
+          "path": "block.n_samples",
+          "kind": "integer"
+        },
+        {
+          "path": "block.n_variables",
+          "kind": "integer"
+        },
+        {
+          "path": "block.n_numeric_variables",
+          "kind": "integer"
+        },
+        {
+          "path": "block.columns",
+          "kind": "array"
+        },
+        {
+          "path": "block.sample_id_column",
+          "kind": "string"
+        },
+        {
+          "path": "warnings",
+          "kind": "array"
+        },
+        {
+          "path": "preview.columns",
+          "kind": "array"
+        },
+        {
+          "path": "preview.rows",
+          "kind": "array"
+        }
       ]
     },
     "dataset": {
       "descripcion": "Receta de datos (POST /v1/datasets/, GET /v1/datasets/{id}/ y POST /v1/datasets/{id}/target/). El objeto 'palette' es null mientras la receta no tenga paleta; cuando lo tiene, sus campos (block_colors, group_colors, link_colors y cmap) son los que declara la entrada 'palette'.",
       "match": [
-        { "method": "POST", "path": "/v1/datasets/" },
-        { "method": "GET", "path": "/v1/datasets/*/" },
-        { "method": "POST", "path": "/v1/datasets/*/target/" }
+        {
+          "method": "POST",
+          "path": "/v1/datasets/"
+        },
+        {
+          "method": "GET",
+          "path": "/v1/datasets/*/"
+        },
+        {
+          "method": "POST",
+          "path": "/v1/datasets/*/target/"
+        }
       ],
       "fields": [
-        { "path": "id", "kind": "string" },
-        { "path": "blocks", "kind": "array" },
-        { "path": "blocks[].name", "kind": "string" },
-        { "path": "blocks[].role", "kind": "enum", "values": ["block", "metadata"] },
-        { "path": "blocks[].n_samples", "kind": "integer" },
-        { "path": "blocks[].n_variables", "kind": "integer" },
-        { "path": "alignment", "kind": "object", "nullable": true },
-        { "path": "preprocessing", "kind": "array" },
-        { "path": "target", "kind": "object", "nullable": true },
-        { "path": "palette", "kind": "object", "nullable": true }
+        {
+          "path": "id",
+          "kind": "string"
+        },
+        {
+          "path": "blocks",
+          "kind": "array"
+        },
+        {
+          "path": "blocks[].name",
+          "kind": "string"
+        },
+        {
+          "path": "blocks[].role",
+          "kind": "enum",
+          "values": [
+            "block",
+            "metadata"
+          ]
+        },
+        {
+          "path": "blocks[].n_samples",
+          "kind": "integer"
+        },
+        {
+          "path": "blocks[].n_variables",
+          "kind": "integer"
+        },
+        {
+          "path": "alignment",
+          "kind": "object",
+          "nullable": true
+        },
+        {
+          "path": "preprocessing",
+          "kind": "array"
+        },
+        {
+          "path": "target",
+          "kind": "object",
+          "nullable": true
+        },
+        {
+          "path": "palette",
+          "kind": "object",
+          "nullable": true
+        }
       ]
     },
     "palette": {
       "descripcion": "Receta con la paleta de las figuras (POST /v1/datasets/{id}/palette/).",
-      "match": [{ "method": "POST", "path": "/v1/datasets/*/palette/" }],
+      "match": [
+        {
+          "method": "POST",
+          "path": "/v1/datasets/*/palette/"
+        }
+      ],
       "fields": [
-        { "path": "id", "kind": "string" },
-        { "path": "blocks", "kind": "array" },
-        { "path": "blocks[].name", "kind": "string" },
-        { "path": "alignment", "kind": "object", "nullable": true },
-        { "path": "preprocessing", "kind": "array" },
-        { "path": "target", "kind": "object", "nullable": true },
-        { "path": "palette", "kind": "object" },
-        { "path": "palette.block_colors", "kind": "object" },
-        { "path": "palette.group_colors", "kind": "object" },
-        { "path": "palette.link_colors", "kind": "array" },
-        { "path": "palette.cmap", "kind": "string", "nullable": true }
+        {
+          "path": "id",
+          "kind": "string"
+        },
+        {
+          "path": "blocks",
+          "kind": "array"
+        },
+        {
+          "path": "blocks[].name",
+          "kind": "string"
+        },
+        {
+          "path": "alignment",
+          "kind": "object",
+          "nullable": true
+        },
+        {
+          "path": "preprocessing",
+          "kind": "array"
+        },
+        {
+          "path": "target",
+          "kind": "object",
+          "nullable": true
+        },
+        {
+          "path": "palette",
+          "kind": "object"
+        },
+        {
+          "path": "palette.block_colors",
+          "kind": "object"
+        },
+        {
+          "path": "palette.group_colors",
+          "kind": "object"
+        },
+        {
+          "path": "palette.link_colors",
+          "kind": "array"
+        },
+        {
+          "path": "palette.cmap",
+          "kind": "string",
+          "nullable": true
+        }
       ]
     },
     "targetValues": {
       "descripcion": "Valores distintos de la variable de clase (GET /v1/datasets/{id}/target/values/).",
-      "match": [{ "method": "GET", "path": "/v1/datasets/*/target/values/" }],
+      "match": [
+        {
+          "method": "GET",
+          "path": "/v1/datasets/*/target/values/"
+        }
+      ],
       "fields": [
-        { "path": "block", "kind": "string" },
-        { "path": "column", "kind": "string" },
-        { "path": "values", "kind": "array" }
+        {
+          "path": "block",
+          "kind": "string"
+        },
+        {
+          "path": "column",
+          "kind": "string"
+        },
+        {
+          "path": "values",
+          "kind": "array"
+        }
       ]
     },
     "alignment": {
       "descripcion": "Decision de alineacion (POST /v1/datasets/{id}/align/).",
-      "match": [{ "method": "POST", "path": "/v1/datasets/*/align/" }],
+      "match": [
+        {
+          "method": "POST",
+          "path": "/v1/datasets/*/align/"
+        }
+      ],
       "fields": [
-        { "path": "sample_ids", "kind": "array" },
-        { "path": "discarded", "kind": "object" },
-        { "path": "confirmed", "kind": "boolean" }
+        {
+          "path": "sample_ids",
+          "kind": "array"
+        },
+        {
+          "path": "discarded",
+          "kind": "object"
+        },
+        {
+          "path": "confirmed",
+          "kind": "boolean"
+        }
       ]
     },
     "jobAccepted": {
       "descripcion": "Job aceptado (POST /v1/model/).",
-      "match": [{ "method": "POST", "path": "/v1/model/" }],
-      "fields": [{ "path": "job_id", "kind": "string" }]
+      "match": [
+        {
+          "method": "POST",
+          "path": "/v1/model/"
+        }
+      ],
+      "fields": [
+        {
+          "path": "job_id",
+          "kind": "string"
+        }
+      ]
     },
     "reporteAccepted": {
       "descripcion": "Reporte aceptado (POST /v1/reporte/). Es un job como los de analisis: el PDF lo arma el proceso hijo.",
-      "match": [{ "method": "POST", "path": "/v1/reporte/" }],
-      "fields": [{ "path": "job_id", "kind": "string" }]
+      "match": [
+        {
+          "method": "POST",
+          "path": "/v1/reporte/"
+        }
+      ],
+      "fields": [
+        {
+          "path": "job_id",
+          "kind": "string"
+        }
+      ]
     },
     "jobEnCurso": {
       "descripcion": "Job todavia en curso (GET /v1/jobs/{id}/). El progreso va por etapa.",
-      "match": [{ "method": "GET", "path": "/v1/jobs/*/" }],
-      "filtro": { "campo": "status", "valores": ["queued", "running"] },
+      "match": [
+        {
+          "method": "GET",
+          "path": "/v1/jobs/*/"
+        }
+      ],
+      "filtro": {
+        "campo": "status",
+        "valores": [
+          "queued",
+          "running"
+        ]
+      },
       "fields": [
-        { "path": "job_id", "kind": "string" },
+        {
+          "path": "job_id",
+          "kind": "string"
+        },
         {
           "path": "status",
           "kind": "enum",
-          "values": ["queued", "running"]
+          "values": [
+            "queued",
+            "running"
+          ]
         },
-        { "path": "progress", "kind": "object" },
+        {
+          "path": "progress",
+          "kind": "object"
+        },
         {
           "path": "progress.stage",
           "kind": "enum",
@@ -272,22 +515,50 @@
             "figures"
           ]
         },
-        { "path": "progress.index", "kind": "integer" },
-        { "path": "progress.total", "kind": "integer" }
+        {
+          "path": "progress.index",
+          "kind": "integer"
+        },
+        {
+          "path": "progress.total",
+          "kind": "integer"
+        }
       ]
     },
     "job": {
       "descripcion": "Job terminado (GET /v1/jobs/{id}/). Son los campos que el renderer lee. 'result.warnings' trae los avisos del analisis (las figuras que no se pudieron generar): es una lista vacia cuando no hubo ninguno.",
-      "match": [{ "method": "GET", "path": "/v1/jobs/*/" }],
-      "filtro": { "campo": "status", "valores": ["completed"] },
+      "match": [
+        {
+          "method": "GET",
+          "path": "/v1/jobs/*/"
+        }
+      ],
+      "filtro": {
+        "campo": "status",
+        "valores": [
+          "completed"
+        ]
+      },
       "fields": [
-        { "path": "job_id", "kind": "string" },
+        {
+          "path": "job_id",
+          "kind": "string"
+        },
         {
           "path": "status",
           "kind": "enum",
-          "values": ["queued", "running", "completed", "failed", "cancelled"]
+          "values": [
+            "queued",
+            "running",
+            "completed",
+            "failed",
+            "cancelled"
+          ]
         },
-        { "path": "progress", "kind": "object" },
+        {
+          "path": "progress",
+          "kind": "object"
+        },
         {
           "path": "progress.stage",
           "kind": "enum",
@@ -301,65 +572,289 @@
             "figures"
           ]
         },
-        { "path": "progress.index", "kind": "integer" },
-        { "path": "progress.total", "kind": "integer" },
-        { "path": "result", "kind": "object" },
-        { "path": "result.model_type", "kind": "string" },
-        { "path": "result.blocks", "kind": "array" },
-        { "path": "result.n_components", "kind": "integer" },
-        { "path": "result.explained_variance_ratio", "kind": "array", "nullable": true },
-        { "path": "result.scores", "kind": "object" },
-        { "path": "result.loadings", "kind": "object" },
-        { "path": "result.biomarkers", "kind": "array" },
-        { "path": "result.biomarkers[].variable_id", "kind": "string" },
-        { "path": "result.biomarkers[].loading", "kind": "number" },
-        { "path": "result.biomarkers[].component", "kind": "integer" },
+        {
+          "path": "progress.index",
+          "kind": "integer"
+        },
+        {
+          "path": "progress.total",
+          "kind": "integer"
+        },
+        {
+          "path": "result",
+          "kind": "object"
+        },
+        {
+          "path": "result.model_type",
+          "kind": "string"
+        },
+        {
+          "path": "result.blocks",
+          "kind": "array"
+        },
+        {
+          "path": "result.n_components",
+          "kind": "integer"
+        },
+        {
+          "path": "result.explained_variance_ratio",
+          "kind": "array",
+          "nullable": true
+        },
+        {
+          "path": "result.scores",
+          "kind": "object"
+        },
+        {
+          "path": "result.loadings",
+          "kind": "object"
+        },
+        {
+          "path": "result.biomarkers",
+          "kind": "array"
+        },
+        {
+          "path": "result.biomarkers[].variable_id",
+          "kind": "string"
+        },
+        {
+          "path": "result.biomarkers[].loading",
+          "kind": "number"
+        },
+        {
+          "path": "result.biomarkers[].component",
+          "kind": "integer"
+        },
         {
           "path": "result.correlations",
           "kind": "object",
           "key_pattern": "^[^|]+\\|[^|]+$"
         },
-        { "path": "result.figures", "kind": "array" },
-        { "path": "result.figures[].name", "kind": "string", "pattern": "^[^.]+$" },
+        {
+          "path": "result.figures",
+          "kind": "array"
+        },
+        {
+          "path": "result.figures[].name",
+          "kind": "string",
+          "pattern": "^[^.]+$"
+        },
         {
           "path": "result.figures[].kind",
           "kind": "enum",
-          "values": ["pca", "biomarkers", "circos", "heatmap", "network"]
+          "values": [
+            "pca",
+            "biomarkers",
+            "circos",
+            "heatmap",
+            "network"
+          ]
         },
-        { "path": "result.figures[].mime", "kind": "string" },
-        { "path": "result.figures[].path", "kind": "string" },
-        { "path": "result.figures[].width", "kind": "integer", "nullable": true },
-        { "path": "result.figures[].height", "kind": "integer", "nullable": true },
-        { "path": "result.warnings", "kind": "array" },
+        {
+          "path": "result.figures[].mime",
+          "kind": "string"
+        },
+        {
+          "path": "result.figures[].path",
+          "kind": "string"
+        },
+        {
+          "path": "result.figures[].width",
+          "kind": "integer",
+          "nullable": true
+        },
+        {
+          "path": "result.figures[].height",
+          "kind": "integer",
+          "nullable": true
+        },
+        {
+          "path": "result.warnings",
+          "kind": "array"
+        },
         {
           "path": "result.warnings[].code",
           "kind": "enum",
-          "values": ["W_FIGURE_RENDER_FAILED", "W_FIGURE_NO_SPACE"]
+          "values": [
+            "W_FIGURE_RENDER_FAILED",
+            "W_FIGURE_NO_SPACE"
+          ]
         },
-        { "path": "result.warnings[].message_key", "kind": "string" },
-        { "path": "result.warnings[].detail", "kind": "object" },
-        { "path": "warnings", "kind": "array" },
+        {
+          "path": "result.warnings[].message_key",
+          "kind": "string"
+        },
+        {
+          "path": "result.warnings[].detail",
+          "kind": "object"
+        },
+        {
+          "path": "warnings",
+          "kind": "array"
+        },
         {
           "path": "warnings[].code",
           "kind": "enum",
-          "values": ["W_REPORT_FIGURE_MISSING"]
+          "values": [
+            "W_REPORT_FIGURE_MISSING"
+          ]
         },
-        { "path": "warnings[].message_key", "kind": "string" },
-        { "path": "warnings[].detail", "kind": "object" },
-        { "path": "result.provenance", "kind": "object" },
-        { "path": "result.provenance.pythomics_version", "kind": "string" },
-        { "path": "result.provenance.seed", "kind": "integer" },
-        { "path": "result.provenance.peak_rss_mb", "kind": "number", "nullable": true },
-        { "path": "result.provenance.params", "kind": "object" },
-        { "path": "result.provenance.preprocessing", "kind": "array" },
-        { "path": "result.provenance.data_files", "kind": "array" },
-        { "path": "result.provenance.palette", "kind": "object" },
-        { "path": "result.provenance.palette.source", "kind": "string" },
-        { "path": "result.provenance.palette.block_colors", "kind": "object" },
-        { "path": "result.provenance.palette.group_colors", "kind": "object" },
-        { "path": "result.provenance.palette.cmap", "kind": "string" },
-        { "path": "result.provenance.palette.link_colors", "kind": "array" },
-        { "path": "result.provenance.created_at", "kind": "string" }
+        {
+          "path": "warnings[].message_key",
+          "kind": "string"
+        },
+        {
+          "path": "warnings[].detail",
+          "kind": "object"
+        },
+        {
+          "path": "result.provenance",
+          "kind": "object"
+        },
+        {
+          "path": "result.provenance.pythomics_version",
+          "kind": "string"
+        },
+        {
+          "path": "result.provenance.seed",
+          "kind": "integer"
+        },
+        {
+          "path": "result.provenance.peak_rss_mb",
+          "kind": "number",
+          "nullable": true
+        },
+        {
+          "path": "result.provenance.params",
+          "kind": "object"
+        },
+        {
+          "path": "result.provenance.preprocessing",
+          "kind": "array"
+        },
+        {
+          "path": "result.provenance.data_files",
+          "kind": "array"
+        },
+        {
+          "path": "result.provenance.palette",
+          "kind": "object"
+        },
+        {
+          "path": "result.provenance.palette.source",
+          "kind": "string"
+        },
+        {
+          "path": "result.provenance.palette.block_colors",
+          "kind": "object"
+        },
+        {
+          "path": "result.provenance.palette.group_colors",
+          "kind": "object"
+        },
+        {
+          "path": "result.provenance.palette.cmap",
+          "kind": "string"
+        },
+        {
+          "path": "result.provenance.palette.link_colors",
+          "kind": "array"
+        },
+        {
+          "path": "result.provenance.created_at",
+          "kind": "string"
+        }
+      ]
+    },
+    "llmProveedores": {
+      "descripcion": "Los proveedores de LLM conocidos.",
+      "match": [
+        {
+          "method": "GET",
+          "path": "/v1/llm/proveedores"
+        }
+      ],
+      "fields": [
+        {
+          "path": "proveedores",
+          "kind": "array"
+        },
+        {
+          "path": "proveedores[].id",
+          "kind": "string"
+        },
+        {
+          "path": "proveedores[].nombre",
+          "kind": "string"
+        },
+        {
+          "path": "proveedores[].base_url",
+          "kind": "string"
+        },
+        {
+          "path": "proveedores[].requiere_clave",
+          "kind": "boolean"
+        },
+        {
+          "path": "proveedores[].es_local",
+          "kind": "boolean"
+        }
+      ]
+    },
+    "llmModelos": {
+      "descripcion": "Los modelos que ofrece un proveedor.",
+      "match": [
+        {
+          "method": "GET",
+          "path": "/v1/llm/modelos"
+        }
+      ],
+      "fields": [
+        {
+          "path": "proveedor",
+          "kind": "string"
+        },
+        {
+          "path": "alcanzable",
+          "kind": "boolean"
+        },
+        {
+          "path": "modelos",
+          "kind": "array"
+        },
+        {
+          "path": "modelos[]",
+          "kind": "string"
+        }
+      ]
+    },
+    "llmConfig": {
+      "descripcion": "La eleccion de proveedor y modelo. El GET la lee y el POST la guarda.",
+      "match": [
+        {
+          "method": "GET",
+          "path": "/v1/llm/config"
+        },
+        {
+          "method": "POST",
+          "path": "/v1/llm/config"
+        }
+      ],
+      "fields": [
+        {
+          "path": "proveedor",
+          "kind": "string"
+        },
+        {
+          "path": "modelo",
+          "kind": "string",
+          "nullable": true
+        },
+        {
+          "path": "base_url",
+          "kind": "string",
+          "nullable": true
+        }
       ]
     }
   }

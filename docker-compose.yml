@@ -62,6 +62,10 @@ x-backend-build: &backend-build
     PYTHOMICS_RAG: "${PYTHOMICS_RAG:-0}"
 
 x-backend-env: &backend-env
+  # En Docker, `127.0.0.1` es el propio contenedor: Ollama (que corre en la
+  # máquina del usuario) se alcanza por `host.docker.internal`, que el
+  # servicio declara con `extra_hosts` → `host-gateway`.
+  PYTHOMICS_OLLAMA_URL: "${PYTHOMICS_OLLAMA_URL:-http://host.docker.internal:11434}"
   PYTHOMICS_API_TOKEN: "${PYTHOMICS_API_TOKEN:?falta PYTHOMICS_API_TOKEN — copiá docker/env.example a .env y poné un token (openssl rand -hex 32)}"
   PYTHOMICS_DATA_DIR: /data
   # Resolución de las figuras. Compose solo inyecta lo que está listado acá:
@@ -123,6 +127,11 @@ services:
       - "127.0.0.1:${PYTHOMICS_BACKEND_PORT:-8501}:8501"
     environment: *backend-env
     volumes: *backend-volumes
+    # `host.docker.internal` es como el contenedor alcanza al HOST. Sin esto,
+    # el `127.0.0.1` del contenedor es el propio contenedor y Ollama (que
+    # corre en la máquina del usuario) queda inalcanzable.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
 
   # ── Perfil "test": las tres suites y el smoke ───────────────────────────

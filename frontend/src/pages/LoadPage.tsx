@@ -68,6 +68,9 @@ const ERROR_MESSAGE_KEYS = [
   ['E_RAG_LLM_UNAVAILABLE', 'errors.ragLlmUnavailable'],
   ['E_REPORT_GENERATION_FAILED', 'errors.reportGenerationFailed'],
   ['E_JOB_RESULT_NOT_FOUND', 'errors.jobResultNotFound'],
+  ['E_LLM_PROVIDER_UNKNOWN', 'errors.llmProviderUnknown'],
+  ['E_LLM_KEY_MISSING', 'errors.llmKeyMissing'],
+  ['E_LLM_PROVIDER_UNREACHABLE', 'errors.llmProviderUnreachable'],
 ] as const satisfies readonly (readonly [string, CatalogErrorKey])[];
 
 /** Mapa código de error → clave de i18n. */

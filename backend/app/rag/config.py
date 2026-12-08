@@ -18,10 +18,18 @@ from pathlib import Path
 @dataclass(frozen=True)
 class RagSettings:
     # --- LLM (Ollama local) ---
+    # El default es el loopback del host: es lo que funciona en el producto de
+    # escritorio, donde el backend corre en la misma máquina que Ollama. En
+    # Docker el compose lo cambia a `host.docker.internal` (ver el env del
+    # servicio), porque ahí `127.0.0.1` es el propio contenedor.
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "llama3.1:8b"
-    request_timeout: float = 120.0
+    request_timeout: float = 240.0
     temperature: float = 0.1
+    #: Tope de tokens de la respuesta. Sin tope, un modelo en CPU genera
+    #: hasta 3000 tokens a ~10 tok/s y se pasa del timeout: el reporte queda
+    #: sin narrativa. La narrativa es un resumen ejecutivo: 600 alcanza.
+    max_tokens: int = 600
 
     # --- Embeddings locales ---
     embed_model_name: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
@@ -42,8 +50,9 @@ def get_settings() -> RagSettings:
     return RagSettings(
         ollama_base_url=os.environ.get("PYTHOMICS_OLLAMA_URL", "http://127.0.0.1:11434"),
         ollama_model=os.environ.get("PYTHOMICS_OLLAMA_MODEL", "llama3.1:8b"),
-        request_timeout=float(os.environ.get("PYTHOMICS_RAG_TIMEOUT", "120")),
+        request_timeout=float(os.environ.get("PYTHOMICS_RAG_TIMEOUT", "240")),
         temperature=float(os.environ.get("PYTHOMICS_RAG_TEMPERATURE", "0.1")),
+        max_tokens=int(os.environ.get("PYTHOMICS_RAG_MAX_TOKENS", "600")),
         embed_model_name=os.environ.get(
             "PYTHOMICS_EMBED_MODEL",
             "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",

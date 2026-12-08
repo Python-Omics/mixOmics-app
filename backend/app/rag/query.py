@@ -33,8 +33,15 @@ def answer_question(
     job_id: str | None = None,
     language: str = "es",
     top_k: int | None = None,
+    proveedor=None,
+    api_key: str | None = None,
 ) -> dict:
-    """Ejecuta una consulta RAG y devuelve respuesta + fuentes."""
+    """Ejecuta una consulta RAG y devuelve respuesta + fuentes.
+
+    `proveedor` es el cliente de LLM a usar para ESTA consulta. Si no se pasa,
+    se usa el global de llama_index (el de Ollama local por defecto). Pasarlo
+    por request evita que dos consultas con proveedores distintos se pisen.
+    """
     cfg = get_settings()
     index = ensure_index()
     k = top_k or cfg.similarity_top_k
@@ -49,10 +56,13 @@ def answer_question(
             f"{job_context}\n\n"
         )
 
-    query_engine = index.as_query_engine(
-        similarity_top_k=k,
-        system_prompt=system,
-    )
+    argumentos = {
+        "similarity_top_k": k,
+        "system_prompt": system,
+    }
+    if proveedor is not None:
+        argumentos["llm"] = proveedor
+    query_engine = index.as_query_engine(**argumentos)
     response = query_engine.query(prefix + "Pregunta del usuario: " + question)
 
     sources = []

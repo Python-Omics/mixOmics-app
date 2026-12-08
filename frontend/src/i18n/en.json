@@ -279,5 +279,8 @@
   "biomarkers.component": "comp {component}",
   "exampleDataset.nutrimouse.description": "40 mice with gene expression + lipidomics. Classified by genotype (Wild-type / PPARα) and diet (Cocoa butter / Sunflower oil).",
   "exampleDataset.srbct.description": "63 pediatric tumors (Small Round Blue Cell Tumors): 4 classes (Ewing sarcoma, neuroblastoma, etc.) with 2308 genes.",
-  "exampleDataset.breast_TCGA.description": "150 breast cancer samples with 3 omics (miRNA, mRNA, protein). 4 molecular subtypes. Avance case study for DIABLO."
+  "exampleDataset.breast_TCGA.description": "150 breast cancer samples with 3 omics (miRNA, mRNA, protein). 4 molecular subtypes. Avance case study for DIABLO.",
+  "errors.llmProviderUnknown": "That LLM provider does not exist.",
+  "errors.llmKeyMissing": "This provider needs an API key.",
+  "errors.llmProviderUnreachable": "Could not reach the LLM provider."
 }

@@ -29,7 +29,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse, JSONResponse
 
-from app.auth import TOKEN_HEADER, check_token
+from app.auth import LLM_KEY_HEADER, TOKEN_HEADER, check_token
 from app.capabilities import probe_capabilities_async
 from app.datasets import DatasetStore
 from app.errors import ErrorCode, PythomicsError
@@ -69,6 +69,10 @@ from app.schemas import (
     ModelRequest,
     PaletteSpec,
     RagChatRequest,
+    LLMConfig,
+    LLMConfigRequest,
+    LLMModelosResponse,
+    LLMProveedoresResponse,
     RagChatResponse,
     RagIndexRequest,
     RagIndexResponse,
@@ -1185,3 +1189,131 @@ def ejecutar_modelo_llm(
     """
     _requerir_rag("/v1/model_llm/")
     return chat_rag(request, payload)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Proveedores de LLM (P3)
+#
+# RNF-S-1: la API key **nunca** se guarda en el backend. Llega por cabecera en
+# cada request (la manda el proceso Electron, que la tiene en el keyring del
+# SO), se usa para esa llamada y se descarta. Lo que se guarda es solo la
+# referencia: qué proveedor y qué modelo.
+#
+# Estas rutas no mandan datos del análisis a ningún lado: solo le preguntan al
+# proveedor qué modelos tiene (RB-9).
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+@app.get(
+    "/v1/llm/proveedores",
+    response_model=LLMProveedoresResponse,
+    status_code=status.HTTP_200_OK,
+)
+def listar_proveedores_llm() -> LLMProveedoresResponse:
+    """Los proveedores de LLM que la app conoce."""
+    from app.llm.proveedores import resumen_de_proveedores
+
+    return LLMProveedoresResponse(proveedores=resumen_de_proveedores())
+
+
+@app.get(
+    "/v1/llm/modelos",
+    response_model=LLMModelosResponse,
+    status_code=status.HTTP_200_OK,
+)
+def listar_modelos_llm(
+    proveedor: str,
+    x_pythomics_llm_key: str | None = Header(default=None, alias=LLM_KEY_HEADER),
+) -> LLMModelosResponse:
+    """Los modelos que ofrece un proveedor.
+
+    Es también el "probar conexión": si el proveedor no responde, la respuesta
+    lo dice en vez de fallar.
+    """
+    from app.llm.modelos import ErrorDeProveedor, estado_del_proveedor
+    from app.llm.proveedores import obtener_proveedor
+
+    encontrado = obtener_proveedor(proveedor)
+    if encontrado is None:
+        raise PythomicsError(
+            ErrorCode.E_LLM_PROVIDER_UNKNOWN,
+            detail={"proveedor": proveedor, "conocidos": sorted(_ids_de_proveedores())},
+        )
+    if encontrado.requiere_clave and not x_pythomics_llm_key:
+        raise PythomicsError(
+            ErrorCode.E_LLM_KEY_MISSING,
+            detail={"proveedor": encontrado.id},
+        )
+
+    estado = estado_del_proveedor(encontrado, api_key=x_pythomics_llm_key)
+    if not estado["alcanzable"]:
+        raise PythomicsError(
+            ErrorCode.E_LLM_PROVIDER_UNREACHABLE,
+            detail={
+                "proveedor": encontrado.id,
+                "base_url": encontrado.base_url,
+                "motivo": estado["detalle"],
+            },
+        )
+    return LLMModelosResponse(
+        proveedor=encontrado.id,
+        alcanzable=True,
+        modelos=list(estado["modelos"]),
+        detalle=None,
+    )
+
+
+@app.get(
+    "/v1/llm/config",
+    response_model=LLMConfig,
+    status_code=status.HTTP_200_OK,
+)
+def leer_config_llm() -> LLMConfig:
+    """La elección actual del usuario: proveedor y modelo."""
+    from app.llm.config import leer_configuracion
+
+    configuracion = leer_configuracion()
+    return LLMConfig(
+        proveedor=configuracion.proveedor,
+        modelo=configuracion.modelo,
+        base_url=configuracion.base_url,
+    )
+
+
+@app.post(
+    "/v1/llm/config",
+    response_model=LLMConfig,
+    status_code=status.HTTP_200_OK,
+)
+def guardar_config_llm(payload: LLMConfigRequest) -> LLMConfig:
+    """Guarda la elección del proveedor y el modelo.
+
+    No lleva la API key: esa nunca se escribe en el backend (RNF-S-1).
+    """
+    from app.llm.config import ConfiguracionLLM, guardar_configuracion
+    from app.llm.proveedores import obtener_proveedor
+
+    if obtener_proveedor(payload.proveedor) is None:
+        raise PythomicsError(
+            ErrorCode.E_LLM_PROVIDER_UNKNOWN,
+            detail={"proveedor": payload.proveedor, "conocidos": sorted(_ids_de_proveedores())},
+        )
+
+    configuracion = ConfiguracionLLM(
+        proveedor=payload.proveedor,
+        modelo=payload.modelo,
+        base_url=payload.base_url,
+    )
+    guardar_configuracion(configuracion)
+    return LLMConfig(
+        proveedor=configuracion.proveedor,
+        modelo=configuracion.modelo,
+        base_url=configuracion.base_url,
+    )
+
+
+def _ids_de_proveedores() -> list[str]:
+    """Los ids de proveedor conocidos (para los mensajes de error)."""
+    from app.llm.proveedores import registro_de_proveedores
+
+    return list(registro_de_proveedores())

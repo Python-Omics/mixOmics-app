@@ -218,6 +218,9 @@ class JobManager:
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         self._queue: queue.Queue[str | None] = queue.Queue()
+        # Los reportes van a su propia cola: consultar a un LLM local puede
+        # tardar minutos, y con una sola cola bloquearía los análisis.
+        self._report_queue: queue.Queue[str | None] = queue.Queue()
         self._states: dict[str, _JobState] = {}
         self._lock = threading.RLock()
         self._stopping = False
@@ -227,6 +230,12 @@ class JobManager:
             daemon=True,
         )
         self._thread.start()
+        self._report_thread = threading.Thread(
+            target=self._consume_report_queue,
+            name="pythomics-report-worker",
+            daemon=True,
+        )
+        self._report_thread.start()
 
     def create(self, dataset: Dataset, model: ModelRequest) -> str:
         """Crea la especificación de un job y lo encola.
@@ -338,7 +347,7 @@ class JobManager:
 
         with self._lock:
             self._states[job_id] = _JobState(status="queued", kind=KIND_REPORT)
-        self._queue.put(job_id)
+        self._report_queue.put(job_id)
         return job_id
 
     def dataset_id(self, job_id: str) -> str | None:
@@ -467,18 +476,28 @@ class JobManager:
                     pass
 
         self._queue.put(None)
+        self._report_queue.put(None)
         self._thread.join(timeout=5)
+        self._report_thread.join(timeout=5)
 
     def _consume_queue(self) -> None:
         """Atiende los jobs uno por uno mientras el gestor esté activo."""
+        self._consume(self._queue)
+
+    def _consume_report_queue(self) -> None:
+        """Atiende los reportes, en su propia cola y en paralelo con los análisis."""
+        self._consume(self._report_queue)
+
+    def _consume(self, cola: queue.Queue[str | None]) -> None:
+        """Saca jobs de una cola y los ejecuta de a uno."""
         while True:
-            job_id = self._queue.get()
+            job_id = cola.get()
             try:
                 if job_id is None:
                     return
                 self._run_job(job_id)
             finally:
-                self._queue.task_done()
+                cola.task_done()
 
     def _run_job(self, job_id: str) -> None:
         """Ejecuta un job y actualiza su estado terminal."""

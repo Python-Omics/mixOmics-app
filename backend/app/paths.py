@@ -37,6 +37,9 @@ KNOWLEDGE_SUBDIR = "knowledge"
 RAG_INDEX_SUBDIR = "rag_index"
 REPORTS_SUBDIR = "reports"
 
+#: Subdirectorio donde se cachean los modelos que se bajan (embeddings).
+MODELOS_SUBDIR = "modelos"
+
 
 def _is_frozen() -> bool:
     """True si el proceso corre desde un bundle de PyInstaller."""
@@ -118,3 +121,39 @@ def resolve_reports_dir(data_dir: Path | None = None) -> Path:
     path = base / REPORTS_SUBDIR
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def resolve_modelos_dir(data_dir: Path | None = None) -> Path:
+    """Directorio donde se cachean los modelos que se bajan (embeddings)."""
+    base = Path(data_dir) if data_dir is not None else resolve_data_dir()
+    path = base / MODELOS_SUBDIR
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def configurar_cache_de_modelos(data_dir: Path | None = None) -> Path:
+    """Apunta el cache de HuggingFace al directorio de datos de la app.
+
+    El modelo de embeddings pesa ~470 MB: en el HOME del contenedor se
+    perdería en cada recreación, y habría que bajarlo de nuevo. El volumen
+    de datos persiste, y el usuario lo ve y lo puede borrar.
+
+    `huggingface_hub` lee `HF_HOME` al importarse, así que esto tiene que
+    correr antes de que se importe RAG: por eso se llama al importar este
+    módulo, que RAG importa después.
+    """
+    destino = resolve_modelos_dir(data_dir)
+    os.environ["HF_HOME"] = str(destino)
+    # El cache de llama_index es el que de verdad se usa: `HuggingFaceEmbedding`
+    # descarga por el mecanismo de llama_index, no por el de huggingface_hub.
+    # Sin esto, los ~470 MB del modelo de embeddings caen en el HOME del
+    # contenedor y se pierden en cada recreacion.
+    os.environ["LLAMA_INDEX_CACHE_DIR"] = str(destino)
+    # La app no reporta uso a un tercero (RNF-S-3).
+    os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+    return destino
+
+
+# Al importar, solo si el usuario no fijó uno: el `HF_HOME` del entorno manda.
+if "HF_HOME" not in os.environ:
+    configurar_cache_de_modelos()

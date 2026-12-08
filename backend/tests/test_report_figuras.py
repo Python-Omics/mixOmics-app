@@ -7,6 +7,8 @@ RAG, así que la decisión vive del lado determinista del motor.
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -199,12 +201,31 @@ def test_un_tipo_de_modelo_desconocido_no_inventa_figuras_clave() -> None:
 
 
 def test_la_regla_de_figuras_no_arrastra_el_rag() -> None:
-    """La regla es determinista: no puede depender de ``app.rag`` (S4)."""
+    """La regla es determinista: no puede depender de ``app.rag`` (S4).
+
+    Se mide en un proceso hijo: la aserción sobre `sys.modules` de pytest
+    depende del orden de la suite.
+    """
+    import subprocess
     import sys
 
-    import app.report.figuras  # noqa: F401
+    from app.report import figuras as _figuras
 
-    assert "app.rag" not in sys.modules
+    backend = Path(_figuras.__file__).resolve().parents[2]
+    codigo = (
+        "import sys, app.report.figuras; "
+        "sys.exit(1 if 'app.rag' in sys.modules else 0)"
+    )
+    resultado = subprocess.run(
+        [sys.executable, "-c", codigo],
+        cwd=str(backend),
+        capture_output=True,
+        text=True,
+    )
+
+    assert resultado.returncode == 0, (
+        f"la regla arrastro app.rag: {resultado.stdout} {resultado.stderr[-400:]}"
+    )
 
 
 def test_el_reporte_sin_figuras_avisa_de_cada_figura_clave(tmp_path: Path) -> None:

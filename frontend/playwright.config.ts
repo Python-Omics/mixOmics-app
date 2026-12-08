@@ -124,6 +124,19 @@ export type InstallApiMockOptions = {
    * Un test de cancelación pasa `{ok: false, canceled: true, ...}`.
    */
   saveReportResponse?: SaveFigureResult;
+  /**
+   * Modelos que el proveedor local ofrece (la lista de modelos).
+   */
+  llmModels?: string[];
+  /**
+   * Proveedor y modelo configurados, para el estado por pieza.
+   */
+  llmProveedor?: string;
+  llmModelo?: string | null;
+  /**
+   * Cuerpo con el que se guarda la configuración del proveedor.
+   */
+  llmConfigBody?: Record<string, unknown>;
 };
 
 /**
@@ -206,6 +219,9 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
   const DATASET_PATH = /^\/v1\/datasets\/[^/]+\/$/;
   /** Ruta de un job: `GET|DELETE /v1/jobs/{id}/`. */
   const JOB_PATH = /^\/v1\/jobs\/[^/]+\/$/;
+  const LLM_PROVIDERS_PATH = /^\/v1\/llm\/proveedores$/;
+  const LLM_MODELS_PATH = /^\/v1\/llm\/modelos/;
+  const LLM_CONFIG_PATH = /^\/v1\/llm\/config$/;
 
   /** Etapas por defecto: el ciclo completo del pipeline. */
   const DEFAULT_JOB_STAGES: ProgressStage[] = [
@@ -285,6 +301,53 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
    * compara con el contrato.
    */
   registrar('POST', '/v1/reporte/', ok(202, { job_id: REPORT_JOB_ID }));
+
+  // Los proveedores de LLM: el contrato los exige y el flujo de análisis no
+  // los pide (son del panel de Servicios Externos), así que se declaran.
+  registrar(
+    'GET',
+    '/v1/llm/proveedores',
+    ok(200, {
+      proveedores: [
+        {
+          id: 'ollama',
+          nombre: 'Ollama (local)',
+          base_url: 'http://127.0.0.1:11434/v1',
+          requiere_clave: false,
+          es_local: true,
+          modelo_por_defecto: 'llama3.1:8b',
+        },
+        {
+          id: 'openrouter',
+          nombre: 'OpenRouter',
+          base_url: 'https://openrouter.ai/api/v1',
+          requiere_clave: true,
+          es_local: false,
+          modelo_por_defecto: 'meta-llama/llama-3.1-8b-instruct:free',
+        },
+      ],
+    }),
+  );
+  registrar(
+    'GET',
+    '/v1/llm/modelos',
+    ok(200, {
+      proveedor: 'ollama',
+      alcanzable: true,
+      modelos: ['qwen2.5:1.5b'],
+      detalle: null,
+    }),
+  );
+  registrar(
+    'GET',
+    '/v1/llm/config',
+    ok(200, { proveedor: 'ollama', modelo: 'qwen2.5:1.5b', base_url: null }),
+  );
+  registrar(
+    'POST',
+    '/v1/llm/config',
+    ok(200, { proveedor: 'ollama', modelo: 'qwen2.5:1.5b', base_url: null }),
+  );
 
   const originalText = File.prototype.text;
   File.prototype.text = function () {
@@ -559,6 +622,43 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
 
   /** Respuesta del GET, según la ruta. */
   function responderGet(path: string): ApiResponse<unknown> {
+    if (LLM_PROVIDERS_PATH.test(path)) {
+      return ok(200, {
+        proveedores: [
+          {
+            id: 'ollama',
+            nombre: 'Ollama (local)',
+            base_url: 'http://127.0.0.1:11434/v1',
+            requiere_clave: false,
+            es_local: true,
+            modelo_por_defecto: 'llama3.1:8b',
+          },
+          {
+            id: 'openrouter',
+            nombre: 'OpenRouter',
+            base_url: 'https://openrouter.ai/api/v1',
+            requiere_clave: true,
+            es_local: false,
+            modelo_por_defecto: 'meta-llama/llama-3.1-8b-instruct:free',
+          },
+        ],
+      });
+    }
+    if (LLM_MODELS_PATH.test(path)) {
+      return ok(200, {
+        proveedor: 'ollama',
+        alcanzable: true,
+        modelos: options.llmModels ?? ['qwen2.5:1.5b'],
+        detalle: null,
+      });
+    }
+    if (LLM_CONFIG_PATH.test(path)) {
+      return ok(200, {
+        proveedor: options.llmProveedor ?? 'ollama',
+        modelo: options.llmModelo ?? 'qwen2.5:1.5b',
+        base_url: null,
+      });
+    }
     if (TARGET_VALUES_PATH.test(path)) {
       if (options.targetValuesResponse) {
         return options.targetValuesResponse;
@@ -656,6 +756,14 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
     }
     if (path === '/v1/reporte/') {
       return ok(202, { job_id: REPORT_JOB_ID });
+    }
+    if (path === '/v1/llm/config') {
+      const cuerpo = (options.llmConfigBody ?? {}) as Record<string, unknown>;
+      return ok(200, {
+        proveedor: cuerpo.proveedor ?? 'ollama',
+        modelo: cuerpo.modelo ?? null,
+        base_url: cuerpo.base_url ?? null,
+      });
     }
     return { ok: false, status: 0, error: 'no backend in test' };
   }

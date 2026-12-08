@@ -523,10 +523,33 @@ def test_el_reporte_es_determinista(tmp_path: Path) -> None:
 
 
 def test_el_motor_no_depende_de_app_rag() -> None:
-    """El motor del PDF no arrastra el paquete opcional del RAG (S4)."""
-    import app.report  # noqa: F401
+    """El motor del PDF no arrastra el paquete opcional del RAG (S4).
 
-    assert "app.rag" not in sys.modules
+    Se mide en un proceso hijo: la aserción sobre `sys.modules` de pytest
+    depende del orden de la suite (cualquier test que importe `app.rag` la
+    viola, y con la imagen con RAG los hay).
+    """
+    import subprocess
+
+    from app import report as _report
+
+    backend = Path(_report.__file__).resolve().parents[2]
+
+    codigo = (
+        "import sys, app.report; "
+        "print('RAG_CARGADO' if 'app.rag' in sys.modules else 'RAG_AUSENTE'); "
+        "sys.exit(1 if 'app.rag' in sys.modules else 0)"
+    )
+    resultado = subprocess.run(
+        [sys.executable, "-c", codigo],
+        cwd=str(backend),
+        capture_output=True,
+        text=True,
+    )
+
+    assert resultado.returncode == 0, (
+        f"el motor arrastro app.rag: {resultado.stdout} {resultado.stderr[-400:]}"
+    )
 
 
 def test_el_delegado_de_app_rag_sigue_devolviendo_el_contrato(

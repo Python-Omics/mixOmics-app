@@ -26,7 +26,7 @@ def _load_result(job_id: str) -> dict:
     return json.loads(result_path.read_text(encoding="utf-8"))
 
 
-def _build_narrative(job_id: str, language: str) -> str:
+def _build_narrative(job_id: str, language: str, proveedor=None) -> str:
     prompt = (
         "Genera una interpretación ejecutiva del análisis: qué indica la varianza "
         "explicada, qué sugieren los biomarcadores/loadings principales y qué "
@@ -36,7 +36,9 @@ def _build_narrative(job_id: str, language: str) -> str:
         "loadings, cross-block correlations, and limitations."
     )
     try:
-        out = answer_question(prompt, job_id=job_id, language=language, top_k=6)
+        out = answer_question(
+            prompt, job_id=job_id, language=language, top_k=6, proveedor=proveedor
+        )
         return out.get("answer", "")
     except Exception:
         # Si el LLM no está disponible, el reporte se genera igualmente (sin narrativa).

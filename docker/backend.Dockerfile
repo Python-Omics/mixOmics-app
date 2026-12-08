@@ -135,7 +135,7 @@ COPY --chown=pythomics:pythomics frontend/public/datasets/ /opt/pythomics/app/fr
 # versión local, así que pip elige el de CPU. Sin esto, la imagen pesa ~3 GB más.
 RUN grep -vF -- '-e ../../omics' /opt/pythomics/app/backend/requirements.txt > /tmp/req-app.txt \
  && if [ "$PYTHOMICS_RAG" != "1" ]; then \
-        grep -vE '^(sentence-transformers|llama-index-embeddings-huggingface)' \
+        grep -vE '^(sentence-transformers|llama-index-embeddings-huggingface|llama-index-llms-openai)' \
             /tmp/req-app.txt > /tmp/req-app-sin-rag.txt \
         && mv /tmp/req-app-sin-rag.txt /tmp/req-app.txt; \
     fi \
@@ -268,8 +268,16 @@ ENV R_HOME=/opt/R/${R_VERSION}/lib/R \
     R_INCLUDE_DIR=/opt/R/${R_VERSION}/lib/R/include \
     LD_LIBRARY_PATH=/opt/R/${R_VERSION}/lib/R/lib
 
+# Con RAG=1 se suman los extras [annot] (biothings_client, para el anotador
+# de genes) y [llm] (openai). Sin RAG no entran: son de la parte opcional.
+# El ARG se redeclara: los de la etapa base no se heredan solos.
+ARG PYTHOMICS_RAG=0
 RUN pip install "rpy2==${RPY2_VERSION}" \
- && pip install -e "/opt/pythomics/omics[r,viz]" \
+ && if [ "$PYTHOMICS_RAG" = "1" ]; then \
+        pip install -e "/opt/pythomics/omics[r,viz,annot,llm]"; \
+    else \
+        pip install -e "/opt/pythomics/omics[r,viz]"; \
+    fi \
  && python -c "import rpy2.robjects as ro; print('R via rpy2:', ro.r('R.version.string')[0])"
 
 USER pythomics

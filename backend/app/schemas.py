@@ -1274,6 +1274,109 @@ class RagIndexResponse(BaseModel):
     index_dir: str = Field(..., description="Ruta donde se persistió el índice.")
 
 
+class LLMProveedor(BaseModel):
+    """Un proveedor de LLM que la app conoce."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: str = Field(
+        ...,
+        description="Identificador del proveedor ('ollama', 'openrouter', ...).",
+    )
+    nombre: str = Field(
+        ...,
+        description="Nombre para mostrar en la interfaz.",
+    )
+    base_url: str = Field(
+        ...,
+        description="URL base del servicio, en dialecto OpenAI.",
+    )
+    requiere_clave: bool = Field(
+        ...,
+        description="Si el proveedor exige una API key.",
+    )
+    es_local: bool = Field(
+        ...,
+        description="Si es local: los datos no salen de la máquina (RB-9).",
+    )
+    modelo_por_defecto: str | None = Field(
+        default=None,
+        description="Modelo que se propone si el usuario no elige ninguno.",
+    )
+
+
+class LLMProveedoresResponse(BaseModel):
+    """Los proveedores disponibles."""
+
+    proveedores: list[LLMProveedor] = Field(
+        default_factory=list,
+        description="Todos los proveedores que la app conoce.",
+    )
+
+
+class LLMModelosResponse(BaseModel):
+    """Los modelos que ofrece un proveedor."""
+
+    proveedor: str = Field(
+        ...,
+        description="Proveedor consultado.",
+    )
+    alcanzable: bool = Field(
+        ...,
+        description="Si el proveedor respondió.",
+    )
+    modelos: list[str] = Field(
+        default_factory=list,
+        description="Identificadores de los modelos disponibles.",
+    )
+    detalle: str | None = Field(
+        default=None,
+        description="Por qué no se pudo consultar, si no se pudo.",
+    )
+
+
+class LLMConfig(BaseModel):
+    """La elección del usuario: qué proveedor y qué modelo."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    proveedor: str = Field(
+        default="ollama",
+        description="Proveedor elegido.",
+    )
+    modelo: str | None = Field(
+        default=None,
+        description="Modelo elegido; si es None, el del proveedor.",
+    )
+    base_url: str | None = Field(
+        default=None,
+        description="URL alternativa, para gateways propios.",
+    )
+
+
+class LLMConfigRequest(BaseModel):
+    """Lo que el renderer envía para guardar la elección.
+
+    **Nunca lleva la API key**: esa viaja por cabecera y vive en el keyring del
+    proceso Electron (RNF-S-1).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    proveedor: str = Field(
+        ...,
+        description="Proveedor elegido.",
+    )
+    modelo: str | None = Field(
+        default=None,
+        description="Modelo elegido.",
+    )
+    base_url: str | None = Field(
+        default=None,
+        description="URL alternativa del proveedor.",
+    )
+
+
 class ReportRequest(BaseModel):
     """Solicitud de generación de reporte PDF para un job."""
 

@@ -279,5 +279,8 @@
   "biomarkers.component": "comp {component}",
   "exampleDataset.nutrimouse.description": "40 ratones con expresión génica + lipidómica. Clasificados por genotipo (Wild-type / PPARα) y dieta (Cocoa butter / Sunflower oil).",
   "exampleDataset.srbct.description": "63 tumores pediátricos (Small Round Blue Cell Tumors): 4 clases (Ewing sarcoma, neuroblastoma,etc.) con 2308 genes.",
-  "exampleDataset.breast_TCGA.description": "150 muestras de cáncer de mama con 3 ómicas (miRNA, mRNA, proteína). 4 subtipos moleculares. Caso del Avance para DIABLO."
+  "exampleDataset.breast_TCGA.description": "150 muestras de cáncer de mama con 3 ómicas (miRNA, mRNA, proteína). 4 subtipos moleculares. Caso del Avance para DIABLO.",
+  "errors.llmProviderUnknown": "Ese proveedor de LLM no existe.",
+  "errors.llmKeyMissing": "Falta la API key de este proveedor.",
+  "errors.llmProviderUnreachable": "No se pudo contactar al proveedor de LLM."
 }

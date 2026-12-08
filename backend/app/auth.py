@@ -29,6 +29,10 @@ TOKEN_ENV = "PYTHOMICS_API_TOKEN"
 #: Cabecera que debe traer el token en cada petición.
 TOKEN_HEADER = "X-Pythomics-Token"
 
+#: Cabecera con la API key del proveedor de LLM. La manda el proceso
+#: Electron (la tiene en el keyring del SO); nunca se guarda en el backend.
+LLM_KEY_HEADER = "X-Pythomics-LLM-Key"
+
 def resolve_token() -> tuple[str, bool]:
     """Devuelve ``(token, generado)``.
 

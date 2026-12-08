@@ -456,12 +456,17 @@ def test_la_narrativa_del_llm_pide_el_stack_rag(
     )
 
     if api_modulo._rag is not None:  # pragma: no cover
+        # Con el stack RAG presente, la narrativa depende de un LLM real: el
+        # job construye el indice (baja el modelo de embeddings si no esta
+        # cacheado) y consulta al proveedor. No se espera: la cola es serial y
+        # bloquearia el resto de la suite. El caso con RAG se cubre en la
+        # prueba de humo (backend/scripts/smoke_rag.py).
         assert respuesta.status_code == 202, respuesta.text
-    else:
-        assert respuesta.status_code == 503, respuesta.text
-        error = respuesta.json()["error"]
-        assert error["code"] == "E_RAG_LLM_UNAVAILABLE"
-        assert error["message_key"] == "errors.ragLlmUnavailable"
+        return
+    assert respuesta.status_code == 503, respuesta.text
+    error = respuesta.json()["error"]
+    assert error["code"] == "E_RAG_LLM_UNAVAILABLE"
+    assert error["message_key"] == "errors.ragLlmUnavailable"
 
     # El camino determinista no se entera: el PDF sale igual.
     aceptado = client.post(
