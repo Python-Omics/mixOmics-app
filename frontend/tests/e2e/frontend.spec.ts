@@ -2341,7 +2341,7 @@ test.describe('Configurar y ejecutar contra el contrato real', () => {
         contentType: 'image/png',
       });
 
-      await page.getByRole('radio', { name: 'PCA' }).check();
+      await page.getByRole('radio', { name: 'PCA', exact: true }).check();
       await expect(keepXControl(page)).not.toBeVisible();
       const capturaPca = testInfo.outputPath('keepx-pca.png');
       await page.screenshot({ path: capturaPca, fullPage: true });
@@ -3001,17 +3001,18 @@ test.describe('Configurar y ejecutar contra el contrato real', () => {
     expect(await consultas()).toBe(antes);
   });
 
-  test('el selector de modelos ofrece PCA, DIABLO y sPLS-DA', async ({ page }) => {
+  test('el selector de modelos ofrece PCA, DIABLO, sPLS-DA y sPCA', async ({ page }) => {
     await gotoConfigure(page);
     await waitForDataset(page);
 
     const opciones = page
       .getByRole('radiogroup', { name: es['model.typeLabel'] })
       .getByRole('radio');
-    await expect(opciones).toHaveCount(3);
+    await expect(opciones).toHaveCount(4);
     await expect(opciones.nth(0)).toHaveAttribute('value', 'PCA');
     await expect(opciones.nth(1)).toHaveAttribute('value', 'DIABLO');
     await expect(opciones.nth(2)).toHaveAttribute('value', 'sPLS-DA');
+    await expect(opciones.nth(3)).toHaveAttribute('value', 'sPCA');
     // El PLS-DA (sin dispersión) no lo implementa nadie: no se ofrece.
     await expect(
       page.getByRole('radio', { name: 'PLS-DA', exact: true }),
@@ -3053,7 +3054,7 @@ test.describe('Configurar y ejecutar contra el contrato real', () => {
     const opciones = page
       .getByRole('radiogroup', { name: es['model.typeLabel'] })
       .getByRole('radio');
-    await expect(opciones).toHaveCount(3);
+    await expect(opciones).toHaveCount(4);
     await expect(opciones.nth(2)).toBeChecked();
     await expect(opciones.nth(0)).not.toBeChecked();
   });
@@ -4400,7 +4401,7 @@ test.describe('Costura con el backend real (contrato compartido)', () => {
     // El usuario elige el modelo.
     await page
       .getByRole('radiogroup', { name: es['model.typeLabel'] })
-      .getByRole('radio', { name: modelo })
+      .getByRole('radio', { name: modelo, exact: true })
       .check();
 
     // Para DIABLO, la selección explícita de variables es la del contrato.

@@ -74,7 +74,12 @@ def _correr_pca(
 
 
 class _ModeloFalso:
-    """Modelo mínimo con la forma que usan las figuras del DIABLO."""
+    """Modelo mínimo con la forma que usan las figuras del DIABLO.
+
+    Expone las dos APIs: la del wrapper (``loadings_``, ``names_``,
+    ``X_dict_``) y la de **modelo de bloque** (``ncomp``, ``X``, ``loadings``,
+    ``names``), que es la que exigen el CIM y el círculo de la biblioteca.
+    """
 
     def __init__(
         self,
@@ -87,6 +92,40 @@ class _ModeloFalso:
         self.names_ = names
         self.X_dict_ = x_dict if x_dict is not None else {}
         self.Y_ = y if y is not None else np.array(["A", "B"])
+        # Las clases por muestra (la biblioteca las usa para los
+        # perfiles de expresión del círculo).
+        self.classes = y
+
+        self.ncomp = {
+            bloque: np.asarray(matriz).shape[1]
+            for bloque, matriz in loadings.items()
+        }
+        self.X = self.X_dict_
+        self.loadings = {
+            bloque: pd.DataFrame(
+                np.asarray(matriz, dtype=float),
+                index=list(names.get(bloque, [])),
+            )
+            for bloque, matriz in loadings.items()
+        }
+        muestras: list[str] = []
+        for marco in self.X_dict_.values():
+            muestras = [str(valor) for valor in marco.index]
+            if muestras:
+                break
+        self.names = {
+            "colnames": {
+                bloque: list(nombres) for bloque, nombres in names.items()
+            },
+            "sample": muestras,
+        }
+        self.variates = {
+            bloque: pd.DataFrame(
+                np.zeros((len(muestras), self.ncomp[bloque])),
+                index=muestras,
+            )
+            for bloque in loadings
+        }
 
 
 class _Espia:
@@ -105,7 +144,7 @@ class _RejillaFalsa:
     """Imita el objeto que devuelve ``plot_cim``: una grilla con su figura."""
 
     def __init__(self, figura: Any) -> None:
-        self.figure = figura
+        self.fig = figura
 
 
 def _figura_de_matplotlib() -> tuple[Any, Any]:
@@ -151,10 +190,13 @@ def _ajuste_para_dibujar(palette: PaletteSpec | None = None) -> Any:
     """
     from app import worker
 
+    # El CIM necesita **dos** bloques: con uno solo la biblioteca dice que
+    # la función es para modelos de varios bloques.
     loadings = {
-        "gene.csv": np.array([[0.9, 0.1], [0.4, 0.2], [-0.3, 0.5]])
+        "gene.csv": np.array([[0.9, 0.1], [0.4, 0.2], [-0.3, 0.5]]),
+        "prot.csv": np.array([[0.7, 0.2], [0.3, 0.4], [-0.2, 0.6]]),
     }
-    nombres = {"gene.csv": ["g1", "g2", "g3"]}
+    nombres = {"gene.csv": ["g1", "g2", "g3"], "prot.csv": ["p1", "p2", "p3"]}
     marcos = {
         "gene.csv": pd.DataFrame(
             [
@@ -165,14 +207,24 @@ def _ajuste_para_dibujar(palette: PaletteSpec | None = None) -> Any:
             ],
             columns=["g1", "g2", "g3"],
             index=["S1", "S2", "S3", "S4"],
-        )
+        ),
+        "prot.csv": pd.DataFrame(
+            [
+                [2.0, 1.0, 3.0],
+                [1.0, 3.0, 2.0],
+                [4.0, 2.0, 1.0],
+                [3.0, 2.0, 5.0],
+            ],
+            columns=["p1", "p2", "p3"],
+            index=["S1", "S2", "S3", "S4"],
+        ),
     }
 
     return worker._FittedDiablo(
         model=_ModeloFalso(
             loadings, nombres, marcos, np.array(["A", "B", "A", "B"])
         ),
-        blocks=["gene.csv"],
+        blocks=["gene.csv", "prot.csv"],
         variables={"gene.csv": ["g1", "g2", "g3"]},
         classes=["A", "B"],
         seed=42,
@@ -471,8 +523,10 @@ def test_el_default_de_correlacion_es_el_de_la_biblioteca() -> None:
     from app import worker
 
     esperado = ("#CE671C", "#343434")
-    for funcion in (plot_circos, plot_network):
-        default = inspect.signature(funcion).parameters["link_colors"].default
+    # El círculo renombró el argumento (`color_cor`); la red, que está
+    # deprecada, lo conserva (`link_colors`).
+    for funcion, argumento in ((plot_circos, "color_cor"), (plot_network, "link_colors")):
+        default = inspect.signature(funcion).parameters[argumento].default
         assert tuple(default) == esperado
 
     assert worker.LINK_COLORS_POR_DEFECTO == esperado
@@ -509,13 +563,12 @@ def test_sin_mapa_el_cim_se_dibuja_como_hoy(
 
     assert len(espia.llamadas) == 1
     assert espia.llamadas[0]["kwargs"] == {
-        "components": (1, 2),
-        "block_colors": {"gene.csv": worker.COLORES_BLOQUES[0]},
-        "group_colors": {
+        "comp": (1, 2),
+        "color_blocks": {"gene.csv": worker.COLORES_BLOQUES[0]},
+        "color_classes": {
             "A": worker.COLORES_CLASES[0],
             "B": worker.COLORES_CLASES[1],
         },
-        "standardize": True,
         "show_var_names": True,
         "show_sample_names": True,
         "title": "CIM - clustered heatmap",
@@ -589,12 +642,9 @@ def test_sin_colores_de_correlacion_las_figuras_no_los_reciben(
     # La llamada es exactamente la de hoy.
     assert espias["plot_circos"].llamadas[0]["kwargs"] == {
         "cutoff": 0.5,
-        "components": (1, 2),
-        "block_colors": None,
-        "group_colors": {
-            "A": worker.COLORES_CLASES[0],
-            "B": worker.COLORES_CLASES[1],
-        },
+        "comp": (1, 2),
+        # El círculo indexa los colores por posición del bloque.
+        "color_blocks": [worker.COLORES_BLOQUES[0]],
         "title": "Circos plot",
     }
     assert espias["plot_network"].llamadas[0]["kwargs"] == {
@@ -635,9 +685,13 @@ def test_los_colores_de_correlacion_llegan_en_orden(
         ajustado, tmp_path / "network.png", dpi=worker.DPI_FIGURA_POR_DEFECTO
     )
 
+    # El círculo llama al argumento `color_cor` y la red (deprecada) al
+    # `link_colors`: cada una con su nombre.
+    argumentos = {"plot_circos": "color_cor", "plot_network": "link_colors"}
     for nombre, espia in espias.items():
         assert len(espia.llamadas) == 1, nombre
-        assert espia.llamadas[0]["kwargs"]["link_colors"] == tuple(
+        clave = argumentos[nombre]
+        assert espia.llamadas[0]["kwargs"][clave] == tuple(
             LINK_COLORS_DE_PRUEBA
         ), nombre
 

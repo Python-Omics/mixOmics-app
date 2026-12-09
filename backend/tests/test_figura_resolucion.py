@@ -483,6 +483,45 @@ class _ModeloDiabloFalso:
         self.loadings_ = loadings
         self.names_ = names
         self.Y_ = y
+        # Las clases por muestra (la biblioteca las usa para los
+        # perfiles de expresión del círculo).
+        self.classes = y
+
+        # La API de **modelo de bloque**: la que exigen el CIM y el círculo
+        # de la biblioteca.
+        self.ncomp = {
+            bloque: np.asarray(matriz).shape[1]
+            for bloque, matriz in loadings.items()
+        }
+        self.X = x_dict
+        self.loadings = {
+            bloque: pd.DataFrame(
+                np.asarray(matriz, dtype=float),
+                index=list(names.get(bloque, [])),
+            )
+            for bloque, matriz in loadings.items()
+        }
+        muestras: list[str] = []
+        for marco in x_dict.values():
+            muestras = [str(valor) for valor in marco.index]
+            if muestras:
+                break
+        self.names = {
+            "colnames": {
+                bloque: list(nombres) for bloque, nombres in names.items()
+            },
+            "sample": muestras,
+        }
+        # Los variates: el círculo calcula con ellos la varianza de cada
+        # variable, así que tienen que estar做强 correlacionados con los
+        # datos (acá, las primeras columnas de cada bloque).
+        self.variates = {
+            bloque: pd.DataFrame(
+                x_dict[bloque].to_numpy()[:, : self.ncomp[bloque]],
+                index=muestras,
+            )
+            for bloque in loadings
+        }
 
     def transform(self, x_dict: dict[str, pd.DataFrame]) -> dict[str, Any]:
         """Variates del modelo: la proyección de los datos sobre los loadings."""

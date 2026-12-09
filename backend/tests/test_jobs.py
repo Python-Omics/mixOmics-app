@@ -565,31 +565,6 @@ def test_diablo_sin_variable_de_clase_no_se_acepta(
     assert respuesta.json()["error"]["detail"]["reason"] == "diablo_requires_target"
 
 
-def test_model_sin_R_devuelve_503_con_el_error_uniforme(
-    client: Any,
-    write_block: Any,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Un modelo que necesita R no se acepta si el entorno no lo ofrece."""
-    dataset_id = _crear_dataset_alineado(client, write_block)
-
-    async def sin_r() -> Capabilities:
-        return Capabilities(pythomics=True, r=False, mixomics=False)
-
-    monkeypatch.setattr("app.api.probe_capabilities_async", sin_r)
-    respuesta = client.post(
-        "/v1/model/",
-        json={
-            "dataset_id": dataset_id,
-            "model_type": "DIABLO",
-            "n_components": 2,
-        },
-    )
-
-    assert respuesta.status_code == 503, respuesta.text
-    assert respuesta.json()["error"]["code"] == "E_R_NOT_AVAILABLE"
-    assert respuesta.json()["error"]["message_key"] == "errors.rNotAvailable"
-
 
 def test_el_endpoint_de_figuras_sirve_solo_el_archivo_del_job(
     client: Any,

@@ -196,8 +196,9 @@ def test_las_figuras_del_job_se_indexan_por_tipo(tmp_path: Path) -> None:
 
 def test_un_tipo_de_modelo_desconocido_no_inventa_figuras_clave() -> None:
     """Un modelo que la regla no conoce no trae figuras clave."""
-    assert reglas.figuras_clave("sPLS-DA") == ()
-    assert reglas.modelo_de({"model_type": "sPLS-DA"}) is None
+    # El sPLS-DA ya es un modelo del reporte: el desconocido de verdad es otro.
+    assert reglas.figuras_clave("INVENTADO") == ()
+    assert reglas.modelo_de({"model_type": "INVENTADO"}) is None
 
 
 def test_la_regla_de_figuras_no_arrastra_el_rag() -> None:
@@ -397,7 +398,7 @@ def test_un_modelo_desconocido_no_rompe_el_reporte(tmp_path: Path) -> None:
 
     destino = tmp_path / "reporte.pdf"
     salida = generar_reporte(
-        resultado=_resultado_de_prueba(model_type="sPLS-DA"),
+        resultado=_resultado_de_prueba(model_type="INVENTADO"),
         destino=destino,
         figuras={"scores": figura},
     )

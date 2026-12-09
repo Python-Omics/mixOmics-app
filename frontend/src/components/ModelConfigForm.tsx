@@ -82,6 +82,15 @@ const MODEL_PARAMETERS: Record<BackendModelType, ParameterDef[]> = {
       multiBlockWarningKey: 'model.splsdaSingleBlockWarning',
     },
   ],
+  // El sPCA admite varios bloques: el `keepX` es de cada uno, como en el
+  // DIABLO. No pide variable de clase (no es supervisado).
+  sPCA: [
+    {
+      kind: 'keepX',
+      labelKey: 'model.keepXLabel',
+      helpKey: 'model.keepXHelp',
+    },
+  ],
 };
 
 /**
@@ -114,6 +123,12 @@ const MODEL_OPTIONS: Array<{
     label: 'sPLS-DA',
     descriptionKey: 'model.descSplsda',
     requiresClasses: true,
+  },
+  {
+    value: 'sPCA',
+    label: 'sPCA',
+    descriptionKey: 'model.descSpca',
+    requiresClasses: false,
   },
 ];
 

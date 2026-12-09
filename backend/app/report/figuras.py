@@ -75,6 +75,36 @@ MODELOS: dict[str, ModeloReporte] = {
             ),
         ),
     ),
+    "sPCA": ModeloReporte(
+        "sPCA",
+        False,
+        (
+            # El sPCA se ajusta por bloque: hay una figura de cada tipo por
+            # bloque. El PDF toma las primeras instancias de cada una (el
+            # presupuesto de páginas manda).
+            FiguraClave(
+                "pca",
+                SECCION_RESUMEN,
+                "figura_pca",
+                repetible=True,
+                maximo_instancias=1,
+            ),
+            FiguraClave(
+                "biomarkers",
+                SECCION_BIOMARCADORES,
+                "figura_biomarkers",
+                repetible=True,
+                maximo_instancias=2,
+            ),
+            FiguraClave(
+                "variables",
+                SECCION_RESUMEN,
+                "figura_variables",
+                repetible=True,
+                maximo_instancias=1,
+            ),
+        ),
+    ),
     "sPLS-DA": ModeloReporte(
         "sPLS-DA",
         True,
@@ -135,18 +165,29 @@ class Seleccion:
         )
 
 
+def _buscar_modelo(tipo: str) -> ModeloReporte | None:
+    """El modelo del reporte por su nombre.
+
+    El nombre del modelo es **nomenclatura publicada** y no se traduce ni se
+    normaliza a mayúsculas: `sPCA` y `sPLS-DA` llevan minúsculas y guion.
+    Por eso se busca primero el nombre exacto y después, por compatibilidad
+    con  las mayúsculas de los nombres viejos (PCA, DIABLO), la versión en
+    mayúsculas.
+    """
+    nombre = str(tipo or "").strip()
+    return MODELOS.get(nombre) or MODELOS.get(nombre.upper())
+
+
 def modelo_de(resultado: Mapping[str, Any] | None) -> ModeloReporte | None:
     """El modelo del reporte, si la regla lo conoce."""
     if not isinstance(resultado, Mapping):
         return None
-    tipo = str(resultado.get("model_type") or "").strip().upper()
-    return MODELOS.get(tipo)
+    return _buscar_modelo(str(resultado.get("model_type") or ""))
 
 
 def figuras_clave(model_type: str) -> tuple[FiguraClave, ...]:
     """Las figuras clave de un tipo de modelo (vacío si no se conoce)."""
-    tipo = str(model_type or "").strip().upper()
-    modelo = MODELOS.get(tipo)
+    modelo = _buscar_modelo(model_type)
     return modelo.figuras if modelo else ()
 
 

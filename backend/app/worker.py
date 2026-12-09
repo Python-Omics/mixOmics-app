@@ -93,6 +93,7 @@ PREFIXO_FIGURA_SCORES = "scores"
 
 #: Nombre de la figura con los loadings de los biomarcadores (DIABLO).
 MODELO_SPLSDA = "sPLS-DA"
+MODELO_SPCA = "sPCA"
 
 NOMBRE_FIGURA_SCORES = "scores"
 NOMBRE_FIGURA_VARIABLES = "variables"
@@ -225,6 +226,25 @@ class _FittedModel:
     estimator: Any
     variables: list[str]
     matrix: pd.DataFrame
+
+
+@dataclass(slots=True)
+class _FittedSpca:
+    """Ajuste sPCA de un bloque de variables.
+
+    ``model`` es el ``SPCAResult`` de la biblioteca: expone los variates
+    (``variates``), los loadings (``loadings``), los nombres
+    (``names``), la proporción de varianza (``prop_expl_var``) y las
+    variables seleccionadas (``select_var``).
+    """
+
+    model: Any
+    block_name: str
+    variables: list[str]
+    seed: int
+    n_components: int
+    keep_x: list[int]
+    scale: bool
 
 
 @dataclass(slots=True)
@@ -704,12 +724,31 @@ def _matrices_splsda(
     return matriz, clase, bloque.reference.name
 
 
-def _keep_x_de_splsda(
+def _nombres_de_variables(modelo: Any, bloque: str) -> list[str]:
+    """Los nombres de las variables de un bloque, del modelo que sea.
+
+    Los resultados de la familia PLS guardan los nombres en
+    ``names["colnames"][bloque]``; los de la familia PCA, directo bajo el
+    bloque (``names[bloque]``). Los dos se leen acá.
+    """
+    names = getattr(modelo, "names", None)
+    if not isinstance(names, dict):
+        return []
+    columnas = names.get("colnames")
+    if isinstance(columnas, dict) and bloque in columnas:
+        return [str(valor) for valor in columnas[bloque]]
+    directos = names.get(bloque)
+    if isinstance(directos, (list, tuple, np.ndarray)):
+        return [str(valor) for valor in directos]
+    return []
+
+
+def _keep_x_por_bloque(
     keepX: dict[str, list[int]] | None,
     bloque: str,
     n_components: int,
 ) -> list[int]:
-    """El ``keep_x`` del sPLS-DA: un valor por componente.
+    """El ``keepX`` de la app (por bloque) como vector por componente.
 
     La app usa la convención de mixOmics, que es por bloque
     (``dict[bloque, list[int]]``); la biblioteca toma el vector del bloque
@@ -732,6 +771,21 @@ def _keep_x_de_splsda(
             },
         )
     return [int(valor) for valor in valores]
+
+
+def _keep_x_de_splsda(
+    keepX: dict[str, list[int]] | None,
+    bloque: str,
+    n_components: int,
+) -> list[int]:
+    """El ``keep_x`` del sPLS-DA: un valor por componente.
+
+    La app usa la convención de mixOmics, que es por bloque
+    (``dict[bloque, list[int]]``); la biblioteca toma el vector del bloque
+    único. Si no viene nada, la lista queda vacía y la biblioteca usa su
+    default (selección por umbral).
+    """
+    return _keep_x_por_bloque(keepX, bloque, n_components)
 
 
 def _fit_splsda(
@@ -887,6 +941,91 @@ def _fijar_semilla_en_r(semilla: int) -> None:
         logger.warning("No se pudo fijar la semilla en R.", exc_info=True)
 
 
+def _design_nativo(
+    design: list[list[float]] | None,
+    n_bloques: int,
+) -> list[list[float]]:
+    """El design del DIABLO nativo: (p+1)×(p+1), con el bloque de la clase.
+
+    La app arma un design p×p (los p bloques de variables); la biblioteca lo
+    quiere con el bloque de la respuesta incluido, que va al final. La regla
+    es la misma que usa la app (ceros en la diagonal, unos en el resto), así
+    que la fila y la columna de la respuesta se agregan con ese mismo patrón.
+    """
+    base = _design_efectivo(design, n_bloques)
+    fila_respuesta = [1.0] * n_bloques + [0.0]
+    return [fila + [1.0] for fila in base] + [fila_respuesta]
+
+
+def _fit_diablo_nativo(
+    bloques: list[_LoadedBlock],
+    target: TargetSpec | None,
+    *,
+    n_components: int,
+    design: list[list[float]] | None,
+    keepX: dict[str, list[int]] | None,
+    seed: int | None,
+    paleta: PaletteSpec | None = None,
+) -> _FittedDiablo:
+    """Ajusta el DIABLO con el modelo **nativo** de la biblioteca.
+
+    Es el mismo método que el wrapper ejecutaba en R (``block.splsda``), pero
+    en Python: sin rpy2, sin R y sin el proceso de R.
+
+    La importación es local: el proceso de la API nunca carga la biblioteca.
+    """
+    try:
+        from pythomics.models import block_splsda
+    except ImportError as exc:
+        raise PythomicsError(
+            ErrorCode.E_ANALYSIS_FAILED,
+            detail={"reason": "pythomics_models_not_available"},
+        ) from exc
+
+    from app.diablo_nativo import AdaptadorDiabloNativo
+
+    matrices, clase = _matrices_diablo(bloques, target)
+    nombres = list(matrices)
+    design_efectivo = _design_nativo(design, len(nombres))
+    keepX_efectivo = _keepX_efectivo(keepX, nombres, n_components)
+    semilla = _effective_seed(seed)
+
+    try:
+        nativo = block_splsda(
+            matrices,
+            Y=clase,
+            ncomp=n_components,
+            design=design_efectivo,
+            keepX=keepX_efectivo,
+            # El wrapper le pasa esto a R (near.zero.var = TRUE).
+            near_zero_var=True,
+        )
+    except Exception as exc:
+        logger.exception("El ajuste del DIABLO nativo falló.")
+        raise PythomicsError(
+            ErrorCode.E_ANALYSIS_FAILED,
+            detail={"reason": "diablo_failed", "message": str(exc)},
+        ) from exc
+
+    modelo = AdaptadorDiabloNativo(nativo)
+    variables = {
+        nombre: [str(variable) for variable in modelo.names_.get(nombre, [])]
+        for nombre in nombres
+    }
+
+    return _FittedDiablo(
+        model=modelo,
+        blocks=nombres,
+        variables=variables,
+        classes=_clases_de_la_variable(clase),
+        seed=semilla,
+        n_components=n_components,
+        design=design_efectivo,
+        keepX=keepX_efectivo or {},
+        palette=paleta,
+    )
+
+
 def _fit_diablo(
     bloques: list[_LoadedBlock],
     target: TargetSpec | None,
@@ -908,6 +1047,20 @@ def _fit_diablo(
             ErrorCode.E_R_NOT_AVAILABLE,
             detail={"reason": "pythomics_models_not_available"},
         ) from exc
+
+    # El camino nativo (Python) es el default; con
+    # PYTHOMICS_DIABLO_NATIVO=0 se vuelve al wrapper deprecado (que calcula
+    # el modelo en R).
+    if os.environ.get("PYTHOMICS_DIABLO_NATIVO", "1") != "0":
+        return _fit_diablo_nativo(
+            bloques,
+            target,
+            n_components=n_components,
+            design=design,
+            keepX=keepX,
+            seed=seed,
+            paleta=paleta,
+        )
 
     matrices, clase = _matrices_diablo(bloques, target)
     nombres = list(matrices)
@@ -1100,7 +1253,7 @@ def _resultado_diablo(
         figura_dpi=dpi,
         params={
             "model_type": "DIABLO",
-            "estimator": "DIABLOWrapper",
+            "estimator": "block_splsda",
             "center": True,
             "scale": False,
             "n_components": n_components,
@@ -1641,9 +1794,13 @@ def _figura_circos(fitted: _FittedDiablo, ruta: Path, *, dpi: int) -> Figure:
 
     argumentos: dict[str, Any] = {
         "cutoff": 0.5,
-        "components": (1, max(1, min(2, fitted.n_components))),
-        "block_colors": _colores_de_bloques_si_hay_paleta(fitted),
-        "group_colors": colores,
+        "comp": (1, max(1, min(2, fitted.n_components))),
+        # La biblioteca indexa los colores **por posición** del bloque, así
+        # que van como lista en el orden de los bloques (no como dict).
+        "color_blocks": [
+            _colores_de_bloques(fitted).get(bloque) for bloque in fitted.blocks
+        ],
+        # El círculo es por bloques: la biblioteca no colorea por clase.
         "title": "Circos plot",
     }
 
@@ -1651,9 +1808,21 @@ def _figura_circos(fitted: _FittedDiablo, ruta: Path, *, dpi: int) -> Figure:
     # los define (S13.1). Sin ellos, la biblioteca usa sus defaults.
     link_colors = _link_colors_de_la_paleta(fitted.palette)
     if link_colors is not None:
-        argumentos["link_colors"] = link_colors
+        argumentos["color_cor"] = link_colors
 
-    figura, _ = plot_circos(fitted.model, **argumentos)
+    # El círculo se dibuja sobre el modelo recortado: con todas las
+    # variables del modelo los nombres de los sectores se superponen y no
+    # se lee nada.
+    modelo = _modelo_recortado(
+        fitted.model,
+        VARIABLES_POR_BLOQUE_FIGURAS,
+        fitted.n_components,
+    )
+    if modelo is None:
+        logger.warning("El círculo no se dibuja: el modelo no devolvió loadings.")
+        return None
+
+    figura, _ = plot_circos(modelo, **argumentos)
 
     try:
         _guardar_figura(figura, ruta, dpi)
@@ -1698,7 +1867,11 @@ class _ModeloRecortado:
         n_componentes: int,
     ) -> None:
         self._modelo = modelo
+        self._seleccion: dict[str, tuple[list[str], np.ndarray]] = {}
         self.Y_ = modelo.Y_
+        # La biblioteca resuelve las clases por `classes` (no por `Y_`) para
+        # pintar los perfiles del círculo.
+        self.classes = getattr(modelo, "classes", None)
         self.X_dict_: dict[str, pd.DataFrame] = {}
         self.loadings_: dict[str, np.ndarray] = {}
         self.names_: dict[str, list[str]] = {}
@@ -1766,6 +1939,7 @@ class _ModeloRecortado:
             ]
             self.names_[bloque] = renombrados
             self.loadings_[bloque] = matriz
+            self._seleccion[bloque] = (renombrados, matriz)
 
             marco = modelo.X_dict_.get(bloque)
             if marco is None:
@@ -1773,6 +1947,52 @@ class _ModeloRecortado:
             self.X_dict_[bloque] = marco[nombres].rename(
                 columns=dict(zip(nombres, renombrados))
             )
+
+    @property
+    def ncomp(self) -> dict[str, int]:
+        """El número de componentes por bloque: el CIM lo usa para saber
+        que esto es un modelo de bloque."""
+        return {
+            bloque: matriz.shape[1]
+            for bloque, matriz in self.loadings_.items()
+        }
+
+    @property
+    def X(self) -> dict[str, pd.DataFrame]:
+        """Los bloques recortados, con la API de los modelos de bloque."""
+        return self.X_dict_
+
+    @property
+    def loadings(self) -> dict[str, pd.DataFrame]:
+        """Los loadings recortados, como DataFrames (la API de bloque)."""
+        return {
+            bloque: pd.DataFrame(matriz, index=list(nombres))
+            for bloque, (nombres, matriz) in self._seleccion.items()
+        }
+
+    @property
+    def names(self) -> dict[str, Any]:
+        """Los nombres de las variables y de las muestras (API de bloque)."""
+        nombres = getattr(self._modelo, "names", None)
+        muestras = (
+            list(nombres.get("sample", [])) if isinstance(nombres, dict) else []
+        )
+        return {
+            "colnames": {
+                bloque: list(nombres)
+                for bloque, (nombres, _matriz) in self._seleccion.items()
+            },
+            "sample": muestras,
+        }
+
+    @property
+    def variates(self) -> dict[str, Any]:
+        """Los variates del modelo, por bloque.
+
+        Se devuelven como los tiene el modelo (con el índice de las
+        muestras): el CIM los usa para nombrar las filas.
+        """
+        return dict(getattr(self._modelo, "variates", {}) or {})
 
     def get_biomarkers(self, block: str, comp: int = 1) -> pd.DataFrame:
         """Biomarcadores del bloque, con la forma que espera la biblioteca."""
@@ -2086,6 +2306,10 @@ def _figura_heatmap(fitted: _FittedDiablo, ruta: Path, *, dpi: int) -> Figure | 
             detail={"reason": "visualizations_not_available"},
         ) from exc
 
+    # El CIM exige el **modelo de bloque**: la vista recortada de la app
+    # también lo es (expone `ncomp`, `X`, `loadings` y `names`), y mantiene
+    # el recorte a las variables más importantes de cada bloque, que es lo
+    # que hace legible la figura.
     modelo = _modelo_recortado(
         fitted.model,
         VARIABLES_POR_BLOQUE_FIGURAS,
@@ -2106,14 +2330,21 @@ def _figura_heatmap(fitted: _FittedDiablo, ruta: Path, *, dpi: int) -> Figure | 
         if marco is not None:
             muestras = max(muestras, len(marco.index))
 
+    # El CIM de la biblioteca recorta la matriz a ±3 pero **no** estandariza
+    # (sus parámetros `center` y `scale` no se aplican). Sin un z-score por
+    # columna, el bloque con más escala satura el color de todos y los
+    # demás quedan como un rectángulo plano.
+    for bloque, marco in list(modelo.X_dict_.items()):
+        desviacion = marco.std(axis=0)
+        modelo.X_dict_[bloque] = (marco - marco.mean(axis=0)) / desviacion.replace(
+            0.0, 1.0
+        )
+
     grilla = plot_cim(
         modelo,
-        components=componentes,
-        block_colors=_colores_de_bloques(fitted),
-        group_colors=_colores_de_clases(fitted),
-        # Cada bloque tiene su escala (un z-score por columna): sin esto,
-        # el bloque con más valores dominaría el color de todos.
-        standardize=True,
+        comp=componentes,
+        color_blocks=_colores_de_bloques(fitted),
+        color_classes=_colores_de_clases(fitted),
         show_var_names=True,
         # Con muchas muestras los identificadores se superponen: el color
         # de la fila ya dice de qué clase es cada muestra.
@@ -2126,9 +2357,9 @@ def _figura_heatmap(fitted: _FittedDiablo, ruta: Path, *, dpi: int) -> Figure | 
     )
 
     try:
-        _guardar_figura(grilla.figure, ruta, dpi)
+        _guardar_figura(grilla.fig, ruta, dpi)
     finally:
-        plt.close(grilla.figure)
+        plt.close(grilla.fig)
 
     dimensiones = _dimensiones_png(ruta)
 
@@ -2339,6 +2570,202 @@ def _figura_con_respaldo(
         return None, _aviso_de_figura(nombre, exc)
 
 
+def _fit_spca(
+    bloques: list[_LoadedBlock],
+    *,
+    n_components: int,
+    keepX: dict[str, list[int]] | None,
+    seed: int | None,
+) -> list[_FittedSpca]:
+    """Ajusta un sPCA por cada bloque de variables.
+
+    El sPCA de la biblioteca es **Python puro** (no necesita R) y su paridad
+    con ``mixOmics::spca`` está medida contra R vivo.
+
+    La importación es local: el proceso de la API nunca carga la biblioteca.
+    """
+    try:
+        from pythomics.tools import spca
+    except ImportError as exc:
+        raise PythomicsError(
+            ErrorCode.E_ANALYSIS_FAILED,
+            detail={"reason": "pythomics_tools_not_available"},
+        ) from exc
+
+    feature_blocks = [
+        bloque for bloque in bloques if bloque.reference.role == "block"
+    ]
+    if not feature_blocks:
+        raise PythomicsError(
+            ErrorCode.E_NOT_NUMERIC,
+            detail={"reason": "no_feature_blocks"},
+        )
+
+    semilla = _effective_seed(seed)
+    ajustados: list[_FittedSpca] = []
+    for bloque in feature_blocks:
+        if not bloque.numeric_columns:
+            raise PythomicsError(
+                ErrorCode.E_NOT_NUMERIC,
+                detail={"block": bloque.reference.name},
+            )
+
+        matriz = bloque.frame[bloque.numeric_columns].astype(float)
+        keep_x = _keep_x_por_bloque(
+            keepX, bloque.reference.name, n_components
+        )
+        try:
+            modelo = spca(
+                matriz.to_numpy(),
+                ncomp=n_components,
+                keepX=keep_x or None,
+            )
+        except Exception as exc:
+            logger.exception("El ajuste del sPCA falló.")
+            raise PythomicsError(
+                ErrorCode.E_ANALYSIS_FAILED,
+                detail={
+                    "reason": "spca_failed",
+                    "block": bloque.reference.name,
+                    "message": str(exc),
+                },
+            ) from exc
+
+        ajustados.append(
+            _FittedSpca(
+                model=modelo,
+                block_name=bloque.reference.name,
+                variables=list(bloque.numeric_columns),
+                seed=semilla,
+                n_components=n_components,
+                keep_x=keep_x,
+                scale=True,
+            )
+        )
+
+    return ajustados
+
+
+def _resultado_spca(
+    ajustados: list[_FittedSpca],
+    *,
+    n_components: int,
+    seed: int | None,
+    bloques: list[_LoadedBlock] | None = None,
+    paleta_efectiva: dict[str, Any] | None = None,
+    dpi: int,
+) -> ModelResult:
+    """Construye el resultado serializable a partir de los ajustes sPCA."""
+    scores: dict[str, list[list[float]]] = {}
+    loadings: dict[str, list[VariableLoading]] = {}
+    biomarkers: list[Biomarker] = []
+    explained_variance_ratio: list[float] | None = None
+
+    for ajuste in ajustados:
+        modelo = ajuste.model
+        variates = np.asarray(modelo.variates.get("X", []), dtype=float)
+        loadings_bloque = np.asarray(modelo.loadings.get("X", []), dtype=float)
+        nombres = _nombres_de_variables(modelo, "X") or ajuste.variables
+
+        scores[ajuste.block_name] = variates.tolist()
+
+        variables: list[VariableLoading] = []
+        for indice_variable, variable in enumerate(nombres):
+            for indice_componente in range(n_components):
+                if indice_variable >= loadings_bloque.shape[0]:
+                    break
+                variables.append(
+                    VariableLoading(
+                        variable_id=variable,
+                        loading=float(
+                            loadings_bloque[indice_variable, indice_componente]
+                        ),
+                        component=indice_componente + 1,
+                    )
+                )
+        loadings[ajuste.block_name] = variables
+
+        if explained_variance_ratio is None:
+            explained_variance_ratio = [
+                float(valor) for valor in _prop_expl_var(modelo)
+            ]
+
+        for indice_componente in range(n_components):
+            try:
+                seleccion = modelo.select_var(comp=indice_componente + 1)
+                seleccionadas = list(seleccion.get("name", []))
+            except Exception:  # noqa: BLE001 - sin selección, sin biomarcadores
+                seleccionadas = []
+            for variable in seleccionadas:
+                nombre_variable = str(variable)
+                loading = 0.0
+                if nombre_variable in nombres:
+                    indice_variable = nombres.index(nombre_variable)
+                    if indice_variable < loadings_bloque.shape[0]:
+                        loading = float(
+                            loadings_bloque[indice_variable, indice_componente]
+                        )
+                biomarkers.append(
+                    Biomarker(
+                        variable_id=nombre_variable,
+                        loading=loading,
+                        stability=None,
+                        component=indice_componente + 1,
+                        block=ajuste.block_name,
+                    )
+                )
+
+    bloques = bloques or []
+    huellas = _data_fingerprint(bloques)
+    provenance = Provenance(
+        pythomics_version=_pythomics_version(),
+        seed=ajustados[0].seed if ajustados else _effective_seed(seed),
+        figura_dpi=dpi,
+        params={
+            "model_type": MODELO_SPCA,
+            "estimator": "spca",
+            "scale": True,
+            "n_components": n_components,
+            "keep_x": {ajuste.block_name: ajuste.keep_x for ajuste in ajustados},
+            "preprocessing": [],
+            "blocks": [ajuste.block_name for ajuste in ajustados],
+        },
+        preprocessing=[],
+        data_files=huellas,
+        data_fingerprint=_fingerprint_combinada(huellas),
+        palette=paleta_efectiva or {},
+        created_at=datetime.now(timezone.utc).isoformat(),
+    )
+
+    return ModelResult(
+        model_type=MODELO_SPCA,
+        blocks=[ajuste.block_name for ajuste in ajustados],
+        n_components=n_components,
+        explained_variance_ratio=explained_variance_ratio,
+        scores=scores,
+        loadings=loadings,
+        biomarkers=biomarkers,
+        figures=[],
+        provenance=provenance,
+    )
+
+
+def _prop_expl_var(modelo: Any) -> list[float]:
+    """La proporción de varianza por componente, como lista.
+
+    La familia PCA la devuelve como una **Serie de pandas** (indexada por
+    PC1/PC2) y la familia PLS como una lista: acá se normaliza.
+    """
+    valores = getattr(modelo, "prop_expl_var", None)
+    if valores is None:
+        return []
+    if isinstance(valores, dict):
+        valores = valores.get("X", [])
+    if hasattr(valores, "to_numpy"):
+        valores = valores.to_numpy()
+    return [float(valor) for valor in valores]
+
+
 def _resultado_splsda(
     fitted: _FittedSplsda,
     *,
@@ -2449,8 +2876,8 @@ def _resultado_splsda(
     )
 
 
-def _figura_sample_splsda(
-    fitted: _FittedSplsda,
+def _figura_sample_variates(
+    modelo: Any,
     ruta: Path,
     *,
     dpi: int,
@@ -2458,10 +2885,11 @@ def _figura_sample_splsda(
     hue: str | None = None,
     colores_clase: list[str] | None = None,
 ) -> Figure:
-    """Dibuja el sample plot del sPLS-DA: las muestras, coloreadas por clase.
+    """Dibuja el sample plot: las muestras en el plano de los dos componentes.
 
     Es el plot de Individuos de mixOmics, que la biblioteca dibuja con la API
-    genérica (``plot_indiv``), la misma que usa el ``PLSResult``.
+    genérica (``plot_indiv``), la misma que usan los resultados de la familia
+    PLS y los de la familia PCA.
     """
     try:
         import matplotlib
@@ -2477,8 +2905,6 @@ def _figura_sample_splsda(
             detail={"reason": "visualizations_not_available"},
         ) from exc
 
-    # El plot de Individuos de mixOmics usa **dos** componentes: con una
-    # sola no hay plano donde dibujar (es la misma regla del PCA).
     kwargs: dict[str, Any] = {"comp": (1, 2)}
     if hue and metadata is not None and hue in metadata.columns:
         # El plot quiere la etiqueta **por muestra**, no la lista de clases:
@@ -2489,7 +2915,7 @@ def _figura_sample_splsda(
         # clases: un dict haría que `list(colors)` devuelva los nombres de
         # las clases y matplotlib los tomaría por colores.
         kwargs["colors"] = list(colores_clase)
-    figura, _ = plot_indiv(fitted.model, **kwargs)
+    figura, _ = plot_indiv(modelo, **kwargs)
 
     try:
         _guardar_figura(figura, ruta, dpi)
@@ -2508,19 +2934,43 @@ def _figura_sample_splsda(
     )
 
 
-#: Cuántas variables entran en el loading plot del sPLS-DA.
-TOP_LOADINGS_SPLSDA = 20
+#: Cuántas variables entran en el loading plot.
+TOP_LOADINGS = 20
 
 
-def _figura_loadings_splsda(fitted: _FittedSplsda, ruta: Path, *, dpi: int) -> Figure:
-    """Dibuja el loading plot del sPLS-DA: el peso de las variables.
+def _loadings_de_bloque(modelo: Any, bloque: str) -> tuple[np.ndarray, list[str]]:
+    """Los loadings de un bloque y los nombres de sus variables.
+
+    La familia PCA los devuelve como un DataFrame (los nombres en el índice) y
+    la familia PLS como un array (los nombres aparte): acá se normaliza.
+    """
+    datos = getattr(modelo, "loadings", {}).get(bloque)
+    if datos is None:
+        return np.array([]), []
+    if hasattr(datos, "index"):
+        nombres = [str(valor) for valor in datos.index]
+        return np.asarray(datos.to_numpy(), dtype=float), nombres
+    return (
+        np.asarray(datos, dtype=float),
+        _nombres_de_variables(modelo, bloque),
+    )
+
+
+def _figura_loadings(
+    modelo: Any,
+    bloque: str,
+    ruta: Path,
+    *,
+    dpi: int,
+) -> Figure:
+    """Dibuja el loading plot: el peso de las variables.
 
     El plot es **propio de la app** y no el de la biblioteca: el de
     ``plot_loadings`` dibuja un scatter (componente 1, componente 2) con la
-    etiqueta de cada variable, y con un sPLS-DA real queda ilegible (las
-    etiquetas se pisan y el segundo componente aplasta el eje). Acá se hace
-    un gráfico de barras horizontales con las variables más pesadas, que es
-    lo que el investigador necesita leer.
+    etiqueta de cada variable, y con un análisis real queda ilegible (las
+    etiquetas se pisan y el segundo componente aplasta el eje). Acá se hace un
+    gráfico de barras horizontales con las variables más pesadas, que es lo
+    que el investigador necesita leer.
     """
     try:
         import matplotlib
@@ -2534,19 +2984,15 @@ def _figura_loadings_splsda(fitted: _FittedSplsda, ruta: Path, *, dpi: int) -> F
             detail={"reason": "matplotlib_not_available"},
         ) from exc
 
-    loadings = np.asarray(fitted.model.loadings.get("X", []), dtype=float)
-    nombres = [
-        str(variable)
-        for variable in (fitted.model.names.get("colnames") or {}).get("X", [])
-    ]
+    loadings, nombres = _loadings_de_bloque(modelo, "X")
     if loadings.size == 0 or not nombres:
         raise PythomicsError(
             ErrorCode.E_ANALYSIS_FAILED,
-            detail={"reason": "splsda_without_loadings"},
+            detail={"reason": "spca_without_loadings"},
         )
 
     pesos = np.abs(loadings[:, 0])
-    orden = np.argsort(pesos)[::-1][:TOP_LOADINGS_SPLSDA]
+    orden = np.argsort(pesos)[::-1][:TOP_LOADINGS]
     etiquetas = [nombres[indice] for indice in orden]
     valores = [float(pesos[indice]) for indice in orden]
 
@@ -2555,8 +3001,8 @@ def _figura_loadings_splsda(fitted: _FittedSplsda, ruta: Path, *, dpi: int) -> F
     ejes.set_yticks(range(len(etiquetas)))
     ejes.set_yticklabels(etiquetas, fontsize=8)
     ejes.invert_yaxis()
-    ejes.set_xlabel(f"|loading| · {fitted.block_name} · componente 1", fontsize=9)
-    ejes.set_title("sPLS-DA loadings", fontsize=11)
+    ejes.set_xlabel(f"|loading| · {bloque} · componente 1", fontsize=9)
+    ejes.set_title("loadings", fontsize=11)
     ejes.spines[["top", "right"]].set_visible(False)
     figura.tight_layout()
 
@@ -2577,17 +3023,13 @@ def _figura_loadings_splsda(fitted: _FittedSplsda, ruta: Path, *, dpi: int) -> F
     )
 
 
-def _figura_variables_splsda(fitted: _FittedSplsda, ruta: Path, *, dpi: int) -> Figure:
+def _figura_variables(modelo: Any, ruta: Path, *, dpi: int) -> Figure:
     """Dibuja el círculo de correlaciones de las variables (el ``plotVar``).
 
-    Es la tercera figura clásica de un análisis supervisado: cada variable
-    es un vector en el plano de los dos primeros componentes y el círculo
-    marca su correlación con ellos.
-
     Va **sin los nombres** a propósito: el círculo muestra la estructura
-    (qué variables se mueven juntas) y con cien variables los nombres se
-    pisan y tapan los puntos. Los nombres, con sus pesos, están en el
-    loading plot, que es la figura complementaria.
+    (qué variables se mueven juntas) y con muchas variables los nombres se
+    pisan y tapan los puntos. Los nombres, con sus pesos, están en el loading
+    plot, que es la figura complementaria.
     """
     try:
         import matplotlib
@@ -2603,11 +3045,11 @@ def _figura_variables_splsda(fitted: _FittedSplsda, ruta: Path, *, dpi: int) -> 
             detail={"reason": "visualizations_not_available"},
         ) from exc
 
-    figura, _ = plot_var(fitted.model, comp=(1, 2), var_names=True)
+    figura, _ = plot_var(modelo, comp=(1, 2), var_names=False)
     # La biblioteca titula el eje con el nombre del bloque ("X"); el título
     # del modelo dice más.
     for eje in figura.axes:
-        eje.set_title("sPLS-DA variables")
+        eje.set_title("variables")
 
     try:
         _guardar_figura(figura, ruta, dpi)
@@ -2624,6 +3066,87 @@ def _figura_variables_splsda(fitted: _FittedSplsda, ruta: Path, *, dpi: int) -> 
         width=dimensiones[0] if dimensiones else None,
         height=dimensiones[1] if dimensiones else None,
     )
+
+
+def _build_spca_figures(
+    ajustados: list[_FittedSpca],
+    directorio: Path,
+    *,
+    dpi: int,
+    metadata: pd.DataFrame | None = None,
+    hue: str | None = None,
+    colores_clase: list[str] | None = None,
+) -> tuple[list[Figure], list[FigureWarning]]:
+    """Genera las figuras del sPCA.
+
+    El sPCA se ajusta **una vez por bloque** (como el PCA que la app ya
+    tenía), así que cada bloque tiene sus propias figuras: el sample plot,
+    el loading plot y el círculo de correlaciones. Mostrar solo el primer
+    bloque dejaría las variables de los demás sin aparecer en ninguna figura.
+
+    Ninguna figura puede tumbar el job: si una falla, queda aviso en el log y
+    el trabajo sigue con las demás.
+    """
+    figuras: list[Figure] = []
+    avisos: list[FigureWarning] = []
+
+    for ajuste in ajustados:
+        etiqueta = ajuste.block_name.rsplit(".", 1)[0]
+
+        dibujadores: tuple[tuple[str, Callable[[_FittedSpca, Path], Figure | None]], ...] = (
+            (
+                f"{NOMBRE_FIGURA_SCORES}_{etiqueta}",
+                lambda f, r: _figura_sample_variates(
+                    f.model,
+                    r,
+                    dpi=dpi,
+                    metadata=metadata,
+                    hue=hue,
+                    colores_clase=colores_clase,
+                ),
+            ),
+            (
+                f"{NOMBRE_FIGURA_BIOMARKERS}_{etiqueta}",
+                lambda f, r: _figura_loadings(f.model, f.block_name, r, dpi=dpi),
+            ),
+            (
+                f"{NOMBRE_FIGURA_VARIABLES}_{etiqueta}",
+                lambda f, r: _figura_variables(f.model, r, dpi=dpi),
+            ),
+        )
+
+        for nombre, dibujar in dibujadores:
+            figura, aviso = _figura_spca_con_respaldo(
+                nombre,
+                dibujar,
+                ajuste,
+                directorio / f"{nombre}.png",
+            )
+            if figura is not None:
+                figuras.append(figura)
+            if aviso is not None:
+                avisos.append(aviso)
+
+    return figuras, avisos
+
+
+def _figura_spca_con_respaldo(
+    nombre: str,
+    dibujar: Callable[[_FittedSpca, Path], Figure | None],
+    ajuste: _FittedSpca,
+    ruta: Path,
+) -> tuple[Figure | None, FigureWarning | None]:
+    """Dibuja una figura del sPCA sin tumbar el job si falla."""
+    try:
+        return dibujar(ajuste, ruta), None
+    except Exception as exc:  # noqa: BLE001 - degradar, no tumbar el job
+        logger.warning(
+            "No se pudo dibujar la figura '%s' del sPCA: %s. El job sigue sin ella.",
+            nombre,
+            exc,
+            exc_info=True,
+        )
+        return None, _aviso_de_figura(nombre, exc)
 
 
 def _build_splsda_figures(
@@ -2645,8 +3168,8 @@ def _build_splsda_figures(
         dibujadores = dibujadores + (
             (
                 NOMBRE_FIGURA_SCORES,
-                lambda f, r: _figura_sample_splsda(
-                    f,
+                lambda f, r: _figura_sample_variates(
+                    f.model,
                     r,
                     dpi=dpi,
                     metadata=metadata,
@@ -2656,13 +3179,16 @@ def _build_splsda_figures(
             ),
         )
     dibujadores = dibujadores + (
-        (NOMBRE_FIGURA_BIOMARKERS, lambda f, r: _figura_loadings_splsda(f, r, dpi=dpi)),
+        (
+            NOMBRE_FIGURA_BIOMARKERS,
+            lambda f, r: _figura_loadings(f.model, f.block_name, r, dpi=dpi),
+        ),
     )
     if fitted.n_components >= 2:
         dibujadores = dibujadores + (
             (
                 NOMBRE_FIGURA_VARIABLES,
-                lambda f, r: _figura_variables_splsda(f, r, dpi=dpi),
+                lambda f, r: _figura_variables(f.model, r, dpi=dpi),
             ),
         )
 
@@ -2871,7 +3397,43 @@ def run_job(spec: JobSpec) -> None:
     paleta = _cargar_paleta(spec.dataset_id, Path(spec.paths.spec))
 
     _write_progress(progress_path, "fit")
-    if spec.model.model_type == MODELO_SPLSDA:
+    if spec.model.model_type == MODELO_SPCA:
+        ajustados_spca = _fit_spca(
+            aligned,
+            n_components=spec.model.n_components,
+            keepX=spec.model.keepX,
+            seed=spec.model.seed,
+        )
+
+        metadata, hue = _metadata_figura(aligned, spec.target, sample_ids)
+        clases = _clases_del_metadata(metadata, hue)
+
+        _write_progress(progress_path, "transform")
+        result = _resultado_spca(
+            ajustados_spca,
+            n_components=spec.model.n_components,
+            seed=spec.model.seed,
+            bloques=aligned,
+            paleta_efectiva=_paleta_efectiva(
+                [ajuste.block_name for ajuste in ajustados_spca], clases, paleta
+            ),
+            dpi=dpi,
+        )
+
+        _write_progress(progress_path, "figures")
+        colores_clase = None
+        if paleta is not None and paleta.group_colors:
+            por_clase = _resolver_colores_clase(clases, paleta)
+            colores_clase = [por_clase[clase] for clase in clases]
+        result.figures, result.warnings = _build_spca_figures(
+            ajustados_spca,
+            result_path.parent,
+            dpi=dpi,
+            metadata=metadata,
+            hue=hue,
+            colores_clase=colores_clase,
+        )
+    elif spec.model.model_type == MODELO_SPLSDA:
         fitted_splsda = _fit_splsda(
             aligned,
             spec.target,

@@ -46,7 +46,7 @@ export type BackendLogEntry = {
  * `PLS-DA` (sin dispersión) sigue sin implementarse: el selector lo
  * normaliza a PCA. El tipo del contrato es `BackendModelType`.
  */
-export type ModelType = 'PCA' | 'PLS-DA' | 'sPLS-DA' | 'DIABLO';
+export type ModelType = 'PCA' | 'PLS-DA' | 'sPLS-DA' | 'DIABLO' | 'sPCA';
 
 /**
  * Valores de keepX que todavía está editando el usuario.
@@ -85,7 +85,7 @@ export type ModelConfig = {
  * El sPLS-DA es supervisado (exige variable de clase) y mono-bloque: el
  * `keepX` es del único bloque de variables.
  */
-export type BackendModelType = 'PCA' | 'DIABLO' | 'sPLS-DA';
+export type BackendModelType = 'PCA' | 'DIABLO' | 'sPLS-DA' | 'sPCA';
 
 /**
  * Rol de un bloque dentro de la receta.

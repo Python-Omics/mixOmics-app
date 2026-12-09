@@ -1167,15 +1167,15 @@ async def ejecutar_modelo(
 
     capabilities = await probe_capabilities_async()
     if payload.model_type == "DIABLO":
-        if not capabilities.r:
+        # El DIABLO es **Python puro** (el modelo nativo de la biblioteca):
+        # no necesita R ni el paquete de mixOmics.
+        if not capabilities.pythomics:
             raise PythomicsError(
                 ErrorCode.E_R_NOT_AVAILABLE,
-                detail={"model_type": payload.model_type},
-            )
-        if not capabilities.mixomics:
-            raise PythomicsError(
-                ErrorCode.E_MIXOMICS_NOT_AVAILABLE,
-                detail={"model_type": payload.model_type},
+                detail={
+                    "model_type": payload.model_type,
+                    "capability": "pythomics",
+                },
             )
     elif not capabilities.pythomics:
         raise PythomicsError(

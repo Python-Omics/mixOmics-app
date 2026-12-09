@@ -281,7 +281,9 @@ export function ConfigurePage({ onBack, onNext }: Props) {
         ? 'DIABLO'
         : state.modelConfig.model_type === 'sPLS-DA'
           ? 'sPLS-DA'
-          : 'PCA';
+          : state.modelConfig.model_type === 'sPCA'
+            ? 'sPCA'
+            : 'PCA';
     // El sPLS-DA es mono-bloque: el `keepX` es del primer bloque de
     // variables, el único que usa el worker (con más de uno, el backend
     // rechaza el job).
@@ -289,7 +291,7 @@ export function ConfigurePage({ onBack, onNext }: Props) {
       (bloque) => bloque.role === 'block',
     );
     const keepX =
-      modelo === 'DIABLO'
+      modelo === 'DIABLO' || modelo === 'sPCA'
         ? buildKeepXSelection(
             state.modelConfig.keepXValues,
             dataset.blocks,

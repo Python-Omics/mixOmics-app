@@ -310,7 +310,7 @@ class Capabilities(BaseModel):
         description="Si el paquete mixOmics de R está disponible.",
     )
     models: list[str] = Field(
-        default_factory=lambda: ["PCA", "DIABLO", "sPLS-DA"],
+        default_factory=lambda: ["PCA", "DIABLO", "sPLS-DA", "sPCA"],
         description=(
             "Modelos que acepta el contrato (S31). Que DIABLO pueda "
             "ejecutarse además depende de 'r' y 'mixomics': la UI deshabilita "
@@ -861,11 +861,12 @@ class ModelRequest(BaseModel):
             "ID de la sesión de datos (Dataset.id) sobre la que se ejecuta el modelo."
         ),
     )
-    model_type: Literal["PCA", "DIABLO", "sPLS-DA"] = Field(
+    model_type: Literal["PCA", "DIABLO", "sPLS-DA", "sPCA"] = Field(
         ...,
         description=(
             "Modelo a ejecutar. El sPLS-DA es supervisado y mono-bloque: "
-            "exige variable de clase y un solo bloque de variables."
+            "exige variable de clase y un solo bloque de variables. El "
+            "sPCA no es supervisado y admite varios bloques."
         ),
     )
     n_components: int = Field(
@@ -1151,7 +1152,7 @@ class JobModelSpec(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    model_type: Literal["PCA", "DIABLO", "sPLS-DA"]
+    model_type: Literal["PCA", "DIABLO", "sPLS-DA", "sPCA"]
     n_components: int = Field(ge=1, le=10)
     keepX: dict[str, list[int]] | None = None
     design: list[list[float]] | None = None

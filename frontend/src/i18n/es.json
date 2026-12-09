@@ -142,7 +142,7 @@
   "configure.targetBlockLabel": "Bloque",
   "configure.targetColumnLabel": "Columna",
   "configure.targetColumnNone": "— Elige una columna —",
-  "configure.targetOptional": "Opcional para PCA y obligatoria para DIABLO y sPLS-DA.",
+  "configure.targetOptional": "Opcional para PCA y sPCA, obligatoria para DIABLO y sPLS-DA.",
   "configure.modelTitle": "Modelo",
   "configure.noFiles": "No hay bloques cargados: vuelve al paso 1 para subir tus archivos.",
   "configure.backendError": "El backend respondió con error: HTTP {status}{detail}",
@@ -341,5 +341,6 @@
   "results.chatPlaceholder": "Escribe tu consulta",
   "results.chatSources": "{count, plural, one {Ver la fuente} other {Ver las fuentes}}",
   "results.chatDraftNotice": "La respuesta la genera un modelo de lenguaje: es un borrador para orientar la investigación, no una conclusión biológica ni clínica.",
-  "results.figureKind.variables": "Círculo de correlaciones (variables)"
+  "results.figureKind.variables": "Círculo de correlaciones (variables)",
+  "model.descSpca": "PCA con selección de variables: cada componente queda con unas pocas variables. No pide variable de clase."
 }

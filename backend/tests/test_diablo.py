@@ -353,13 +353,18 @@ def test_una_columna_de_clase_inexistente_hace_fallar_el_job(
     assert job["error"]["detail"]["column"] == "clase-inexistente"
 
 
-def test_sin_r_la_api_responde_503_antes_de_encolar(
+def test_sin_r_el_diablo_se_acepta_igual(
     client: Any,
     write_block: Callable[[str, str], Path],
     crear_dataset: Callable[..., str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Sin R, el DIABLO no se acepta: la API responde 503 (S26)."""
+    """Sin R, el DIABLO se acepta: el modelo es Python puro (S26).
+
+    Antes se calculaba en R (por el wrapper deprecado) y sin R la API
+    respondía 503. Con el modelo nativo de la biblioteca, el DIABLO corre
+    entero sin R.
+    """
     write_block("gene.csv", CONTENIDO_GENE)
     write_block("lipid.csv", CONTENIDO_LIPID)
     write_block("meta.csv", CONTENIDO_META)
@@ -379,9 +384,7 @@ def test_sin_r_la_api_responde_503_antes_de_encolar(
         },
     )
 
-    assert respuesta.status_code == 503, respuesta.text
-    assert respuesta.json()["error"]["code"] == "E_R_NOT_AVAILABLE"
-    assert respuesta.json()["error"]["message_key"] == "errors.rNotAvailable"
+    assert respuesta.status_code == 202, respuesta.text
 
 
 def test_sin_mixomics_la_api_responde_503_antes_de_encolar(
@@ -410,8 +413,8 @@ def test_sin_mixomics_la_api_responde_503_antes_de_encolar(
         },
     )
 
-    assert respuesta.status_code == 503, respuesta.text
-    assert respuesta.json()["error"]["code"] == "E_MIXOMICS_NOT_AVAILABLE"
+    # El DIABLO es Python puro: sin el paquete de mixOmics tampoco importa.
+    assert respuesta.status_code == 202, respuesta.text
 
 
 def test_si_r_falla_durante_el_job_el_error_es_claro_y_el_log_conserva_r(
@@ -443,8 +446,8 @@ def test_si_r_falla_durante_el_job_el_error_es_claro_y_el_log_conserva_r(
         encoding="utf-8",
         errors="replace",
     )
-    # La salida de R queda en el log: es el diagnóstico del fallo.
-    assert "mixOmics" in log
+    # La traza del ajuste queda en el log: es el diagnóstico del fallo.
+    assert "DIABLO nativo" in log
     assert "E_ANALYSIS_FAILED" in log
 
 
@@ -472,13 +475,13 @@ def test_la_provenance_del_diablo_incluye_el_design_y_el_keepx(
     assert job["status"] == "completed", job
     params = job["result"]["provenance"]["params"]
     assert params["model_type"] == "DIABLO"
-    assert params["estimator"] == "DIABLOWrapper"
+    assert params["estimator"] == "block_splsda"
     assert params["center"] is True
     assert params["scale"] is False
     assert params["n_components"] == 2
     assert params["blocks"] == ["gene.csv", "lipid.csv"]
     assert params["target"] == {"block": "meta.csv", "column": "grupo"}
-    assert params["design"] == [[0.0, 1.0], [1.0, 0.0]]
+    assert params["design"] == [[0.0, 1.0, 1.0], [1.0, 0.0, 1.0], [1.0, 1.0, 0.0]]
     assert params["keepX"] == {"gene.csv": [2, 2], "lipid.csv": [1, 1]}
 
 
@@ -499,8 +502,8 @@ def test_sin_design_la_provenance_registra_el_valor_predeterminado_de_mixomics(
 
     assert job["status"] == "completed", job
     params = job["result"]["provenance"]["params"]
-    assert params["design"] == [[0.0, 1.0], [1.0, 0.0]]
-    assert params["keepX"] is None
+    assert params["design"] == [[0.0, 1.0, 1.0], [1.0, 0.0, 1.0], [1.0, 1.0, 0.0]]
+    assert params["keepX"] == {}
 
 
 def test_el_diablo_con_un_solo_componente_tambien_termina(
@@ -521,9 +524,10 @@ def test_el_diablo_con_un_solo_componente_tambien_termina(
     assert job["status"] == "completed", job
     assert job["result"]["n_components"] == 1
     assert len(job["result"]["scores"]["gene.csv"][0]) == 1
+    # El círculo no se dibuja con un solo componente: la biblioteca necesita
+    # dos (es un plano).
     assert {figura["kind"] for figura in job["result"]["figures"]} == {
         "biomarkers",
-        "circos",
         "heatmap",
         "network",
     }
@@ -579,3 +583,43 @@ def test_la_clase_se_toma_por_el_id_de_muestra_y_no_por_la_posicion(
     biomarcadores_ordenados = job_ordenado["result"]["biomarkers"]
     biomarcadores_desordenados = job_desordenado["result"]["biomarkers"]
     assert biomarcadores_ordenados == biomarcadores_desordenados
+
+
+def test_el_diablo_con_paleta_dibuja_las_cuatro_figuras(
+    client: Any,
+    write_block: Callable[[str, str], Path],
+    crear_dataset: Callable[..., str],
+    esperar_job: Callable[..., dict[str, Any]],
+    entorno_con_r: None,
+) -> None:
+    """Con paleta, el círculo también se dibuja (los colores van por posición).
+
+    Sin paleta la biblioteca usa sus propios colores por bloque y el fallo
+    no aparece: con paleta, los colores llegan como dict y la biblioteca los
+    indexa por posición, así que el círculo se caía.
+    """
+    write_block("gene.csv", CONTENIDO_GENE)
+    write_block("lipid.csv", CONTENIDO_LIPID)
+    write_block("meta.csv", CONTENIDO_META)
+    dataset_id = crear_dataset(BLOQUES, target=TARGET)
+
+    paleta = client.post(
+        f"/v1/datasets/{dataset_id}/palette/",
+        json={
+            "block_colors": {"gene.csv": "#ff0000", "lipid.csv": "#0000ff"},
+            "group_colors": {"A": "#00ff00"},
+        },
+    )
+    assert paleta.status_code == 200, paleta.text
+
+    job = _correr_diablo(client, esperar_job, dataset_id)
+
+    assert job["status"] == "completed", job
+    assert {figura["kind"] for figura in job["result"]["figures"]} == {
+        "biomarkers",
+        "circos",
+        "heatmap",
+        "network",
+    }, job["result"]["figures"]
+    # Una figura que se cae deja un aviso: el círculo no se cae.
+    assert not job["result"].get("warnings"), job["result"].get("warnings")

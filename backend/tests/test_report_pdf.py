@@ -1168,3 +1168,32 @@ def test_la_varianza_explicada_se_rotula_segun_el_modelo(tmp_path: Path) -> None
     texto_pca = _texto(destino_pca)
 
     assert "PC1" in texto_pca
+
+
+def test_los_modelos_con_nombre_en_mixto_encuentran_su_plan_de_figuras() -> None:
+    """El nombre del modelo es nomenclatura publicada: no se normaliza.
+
+    `sPCA` y `sPLS-DA` llevan minúsculas y guion; si la búsqueda los
+    pasara a mayúsculas ("SPCA"), el modelo no se encontraría y el
+    reporte saldría **sin** el loading plot ni el círculo.
+    """
+    from app.report.figuras import figuras_clave
+
+    assert [f.clave for f in figuras_clave("PCA")] == ["pca"]
+    assert [f.clave for f in figuras_clave("DIABLO")] == [
+        "circos",
+        "network",
+        "heatmap",
+        "biomarkers",
+    ]
+    assert [f.clave for f in figuras_clave("sPCA")] == [
+        "pca",
+        "biomarkers",
+        "variables",
+    ]
+    assert [f.clave for f in figuras_clave("sPLS-DA")] == [
+        "pca",
+        "biomarkers",
+        "variables",
+    ]
+    assert figuras_clave("inventado") == ()

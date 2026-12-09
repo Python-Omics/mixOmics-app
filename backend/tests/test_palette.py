@@ -75,7 +75,12 @@ def _correr_pca(
 
 
 class _ModeloFalso:
-    """Modelo mínimo con la forma que usan las figuras del DIABLO."""
+    """Modelo mínimo con la forma que usan las figuras del DIABLO.
+
+    Expone las dos APIs: la del wrapper (``loadings_``, ``names_``,
+    ``X_dict_``) y la de **modelo de bloque** (``ncomp``, ``X``, ``loadings``,
+    ``names``), que es la que exigen el CIM y el círculo de la biblioteca.
+    """
 
     def __init__(
         self,
@@ -88,6 +93,40 @@ class _ModeloFalso:
         self.names_ = names
         self.X_dict_ = x_dict if x_dict is not None else {}
         self.Y_ = y if y is not None else np.array(["A", "B"])
+        # Las clases por muestra (la biblioteca las usa para los
+        # perfiles de expresión del círculo).
+        self.classes = y
+
+        self.ncomp = {
+            bloque: np.asarray(matriz).shape[1]
+            for bloque, matriz in loadings.items()
+        }
+        self.X = self.X_dict_
+        self.loadings = {
+            bloque: pd.DataFrame(
+                np.asarray(matriz, dtype=float),
+                index=list(names.get(bloque, [])),
+            )
+            for bloque, matriz in loadings.items()
+        }
+        muestras: list[str] = []
+        for marco in self.X_dict_.values():
+            muestras = [str(valor) for valor in marco.index]
+            if muestras:
+                break
+        self.names = {
+            "colnames": {
+                bloque: list(nombres) for bloque, nombres in names.items()
+            },
+            "sample": muestras,
+        }
+        self.variates = {
+            bloque: pd.DataFrame(
+                np.zeros((len(muestras), self.ncomp[bloque])),
+                index=muestras,
+            )
+            for bloque in loadings
+        }
 
 
 class _Espia:
@@ -106,7 +145,7 @@ class _RejillaFalsa:
     """Imita el objeto que devuelve ``plot_cim``: una grilla con su figura."""
 
     def __init__(self, figura: Any) -> None:
-        self.figure = figura
+        self.fig = figura
 
 
 def _figura_de_matplotlib() -> tuple[Any, Any]:
@@ -737,18 +776,16 @@ def test_la_paleta_llega_a_las_figuras_del_diablo(
     biomarkers = espias["plot_biomarkers"].llamadas[0]["kwargs"]
     assert biomarkers["block_colors"] == {"gene.csv": "#ff0000"}
 
-    # El circulo colorea los sectores por bloque y los grupos por clase (S6.2).
+    # El circulo colorea los sectores por bloque (S6.2). La biblioteca ya no
+    # colorea el círculo por clase: son los bloques los que se conectan.
     circos = espias["plot_circos"].llamadas[0]["kwargs"]
-    assert circos["block_colors"] == {"gene.csv": "#ff0000"}
-    assert circos["group_colors"] == {
-        "A": "#00ff00",
-        "B": worker.COLORES_CLASES[1],
-    }
+    # El círculo indexa los colores por posición del bloque.
+    assert circos["color_blocks"] == ["#ff0000"]
 
     # El CIM colorea las columnas por bloque y las filas por clase (S6.3).
     cim = espias["plot_cim"].llamadas[0]["kwargs"]
-    assert cim["block_colors"] == {"gene.csv": "#ff0000"}
-    assert cim["group_colors"] == {
+    assert cim["color_blocks"] == {"gene.csv": "#ff0000"}
+    assert cim["color_classes"] == {
         "A": "#00ff00",
         "B": worker.COLORES_CLASES[1],
     }

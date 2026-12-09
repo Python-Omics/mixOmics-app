@@ -279,7 +279,7 @@ test.describe('sPLS-DA en la pantalla de configuración', () => {
     const opciones = page
       .getByRole('radiogroup', { name: es['model.typeLabel'] })
       .getByRole('radio');
-    await expect(opciones).toHaveCount(3);
+    await expect(opciones).toHaveCount(4);
     await expect(opciones.nth(2)).toHaveAttribute('value', 'sPLS-DA');
 
     await page.getByRole('radio', { name: 'sPLS-DA' }).check();
