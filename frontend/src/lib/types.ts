@@ -46,7 +46,14 @@ export type BackendLogEntry = {
  * `PLS-DA` (sin dispersión) sigue sin implementarse: el selector lo
  * normaliza a PCA. El tipo del contrato es `BackendModelType`.
  */
-export type ModelType = 'PCA' | 'PLS-DA' | 'sPLS-DA' | 'DIABLO' | 'sPCA';
+export type ModelType =
+  | 'PCA'
+  | 'PLS-DA'
+  | 'sPLS-DA'
+  | 'DIABLO'
+  | 'sPCA'
+  | 'iPCA'
+  | 'siPCA';
 
 /**
  * Valores de keepX que todavía está editando el usuario.
@@ -85,7 +92,13 @@ export type ModelConfig = {
  * El sPLS-DA es supervisado (exige variable de clase) y mono-bloque: el
  * `keepX` es del único bloque de variables.
  */
-export type BackendModelType = 'PCA' | 'DIABLO' | 'sPLS-DA' | 'sPCA';
+export type BackendModelType =
+  | 'PCA'
+  | 'DIABLO'
+  | 'sPLS-DA'
+  | 'sPCA'
+  | 'iPCA'
+  | 'siPCA';
 
 /**
  * Rol de un bloque dentro de la receta.
@@ -472,6 +485,16 @@ export type ModelResult = {
   loadings: Record<string, VariableLoading[]>;
   /** Biomarcadores seleccionados, en lista plana. */
   biomarkers: Biomarker[];
+  /**
+   * Curtosis de cada componente, indexada por su nombre (`IPC1`, `IPC2`).
+   *
+   * Solo la familia PCA independiente la reporta: viene vacía en los demás.
+   */
+  kurtosis?: Record<string, number>;
+  /** Matriz de mezcla (componente x componente) de la familia iPCA. */
+  mixing?: number[][];
+  /** Matriz de desmezcla (componente x componente) de la familia iPCA. */
+  unmixing?: number[][];
   /** Correlaciones entre bloques, indexadas por `"bloqueA|bloqueB"`. */
   correlations: Record<string, number[][]>;
   figures: Figure[];

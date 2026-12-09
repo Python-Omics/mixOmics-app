@@ -310,7 +310,14 @@ class Capabilities(BaseModel):
         description="Si el paquete mixOmics de R está disponible.",
     )
     models: list[str] = Field(
-        default_factory=lambda: ["PCA", "DIABLO", "sPLS-DA", "sPCA"],
+        default_factory=lambda: [
+            "PCA",
+            "DIABLO",
+            "sPLS-DA",
+            "sPCA",
+            "iPCA",
+            "siPCA",
+        ],
         description=(
             "Modelos que acepta el contrato (S31). Que DIABLO pueda "
             "ejecutarse además depende de 'r' y 'mixomics': la UI deshabilita "
@@ -861,12 +868,13 @@ class ModelRequest(BaseModel):
             "ID de la sesión de datos (Dataset.id) sobre la que se ejecuta el modelo."
         ),
     )
-    model_type: Literal["PCA", "DIABLO", "sPLS-DA", "sPCA"] = Field(
+    model_type: Literal["PCA", "DIABLO", "sPLS-DA", "sPCA", "iPCA", "siPCA"] = Field(
         ...,
         description=(
             "Modelo a ejecutar. El sPLS-DA es supervisado y mono-bloque: "
             "exige variable de clase y un solo bloque de variables. El "
-            "sPCA no es supervisado y admite varios bloques."
+            "sPCA no es supervisado y admite varios bloques. El iPCA y su "
+            "variante sparse (siPCA) tampoco son supervisados."
         ),
     )
     n_components: int = Field(
@@ -1060,6 +1068,27 @@ class ModelResult(BaseModel):
             "bloque y en cada componente."
         ),
     )
+    kurtosis: dict[str, float] = Field(
+        default_factory=dict,
+        description=(
+            "Curtosis de cada componente, indexada por su nombre (IPC1, "
+            "IPC2, ...). La reporta la familia PCA independiente."
+        ),
+    )
+    mixing: list[list[float]] = Field(
+        default_factory=list,
+        description=(
+            "Matriz de mezcla de la familia PCA independiente: componente x "
+            "componente."
+        ),
+    )
+    unmixing: list[list[float]] = Field(
+        default_factory=list,
+        description=(
+            "Matriz de desmezcla de la familia PCA independiente: componente "
+            "x componente."
+        ),
+    )
     correlations: dict[str, list[list[float]]] = Field(
         default_factory=dict,
         description=(
@@ -1152,7 +1181,7 @@ class JobModelSpec(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    model_type: Literal["PCA", "DIABLO", "sPLS-DA", "sPCA"]
+    model_type: Literal["PCA", "DIABLO", "sPLS-DA", "sPCA", "iPCA", "siPCA"]
     n_components: int = Field(ge=1, le=10)
     keepX: dict[str, list[int]] | None = None
     design: list[list[float]] | None = None

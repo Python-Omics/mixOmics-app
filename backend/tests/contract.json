@@ -205,6 +205,38 @@
       }
     },
     {
+      "name": "runModelIpca",
+      "descripcion": "Encola un iPCA (PCA de componentes independientes). No es supervisado: no lleva variable de clase.",
+      "method": "POST",
+      "path": "/v1/model/",
+      "status": 202,
+      "body": {
+        "dataset_id": "$dataset_id",
+        "model_type": "iPCA",
+        "n_components": 2,
+        "seed": "$seed"
+      }
+    },
+    {
+      "name": "runModelSipca",
+      "descripcion": "Encola un siPCA (iPCA con seleccion de variables) con el keepX de cada bloque.",
+      "method": "POST",
+      "path": "/v1/model/",
+      "status": 202,
+      "body": {
+        "dataset_id": "$dataset_id",
+        "model_type": "siPCA",
+        "n_components": 2,
+        "seed": "$seed",
+        "keepX": {
+          "nutrimouse_gene.csv": [
+            10,
+            10
+          ]
+        }
+      }
+    },
+    {
       "name": "runReport",
       "descripcion": "Encola el reporte PDF de un analisis ya terminado. La parte determinista no necesita el stack RAG; la narrativa del LLM es opcional y va apagada por defecto (S13).",
       "method": "POST",

@@ -276,14 +276,12 @@ export function ConfigurePage({ onBack, onNext }: Props) {
     setError(null);
     setResult(null);
 
+    // El `PLS-DA` (sin dispersión) no lo implementa nadie: el contrato solo
+    // acepta la familia PCA y la PLS, así que se normaliza a PCA.
     const modelo: BackendModelType =
-      state.modelConfig.model_type === 'DIABLO'
-        ? 'DIABLO'
-        : state.modelConfig.model_type === 'sPLS-DA'
-          ? 'sPLS-DA'
-          : state.modelConfig.model_type === 'sPCA'
-            ? 'sPCA'
-            : 'PCA';
+      state.modelConfig.model_type === 'PLS-DA'
+        ? 'PCA'
+        : state.modelConfig.model_type;
     // El sPLS-DA es mono-bloque: el `keepX` es del primer bloque de
     // variables, el único que usa el worker (con más de uno, el backend
     // rechaza el job).
@@ -291,7 +289,7 @@ export function ConfigurePage({ onBack, onNext }: Props) {
       (bloque) => bloque.role === 'block',
     );
     const keepX =
-      modelo === 'DIABLO' || modelo === 'sPCA'
+      modelo === 'DIABLO' || modelo === 'sPCA' || modelo === 'siPCA'
         ? buildKeepXSelection(
             state.modelConfig.keepXValues,
             dataset.blocks,

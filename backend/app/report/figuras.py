@@ -54,57 +54,47 @@ class ModeloReporte:
     figuras: tuple[FiguraClave, ...]
 
 
+#: Las figuras de los modelos que se ajustan **una vez por bloque** (la PCA
+#: clásica, el sPCA y la familia PCA independiente): hay una figura de cada
+#: tipo por bloque y el PDF toma las primeras instancias de cada una (el
+#: presupuesto de páginas manda).
+FIGURAS_POR_BLOQUE: tuple[FiguraClave, ...] = (
+    FiguraClave(
+        "pca",
+        SECCION_RESUMEN,
+        "figura_pca",
+        repetible=True,
+        maximo_instancias=1,
+    ),
+    FiguraClave(
+        "biomarkers",
+        SECCION_BIOMARCADORES,
+        "figura_biomarkers",
+        repetible=True,
+        maximo_instancias=2,
+    ),
+    FiguraClave(
+        "variables",
+        SECCION_RESUMEN,
+        "figura_variables",
+        repetible=True,
+        maximo_instancias=1,
+    ),
+)
+
+
 #: Figuras clave por tipo de modelo (S7).
 #:
 #: En un DIABLO el círculo de correlaciones y la red de relevancia van con el
-#: resumen, y el CIM arriba de la tabla de biomarcadores. En un PCA va el
-#: sample plot, que es una figura por bloque: la clave se repite y entra con
-#: un tope. El loading plot no se pide en un PCA porque esa ruta no lo dibuja
-#: (D1): una figura que el modelo nunca dibuja no es una ausencia.
+#: resumen, y el CIM arriba de la tabla de biomarcadores. En un PCA (y en el
+#: sPCA y la familia iPCA) van el sample plot, el loading plot y el círculo
+#: de variables: son las tres figuras que el modelo dibuja, una por bloque,
+#: y la clave se repite y entra con un tope.
 MODELOS: dict[str, ModeloReporte] = {
-    "PCA": ModeloReporte(
-        "PCA",
-        False,
-        (
-            FiguraClave(
-                "pca",
-                SECCION_RESUMEN,
-                "figura_pca",
-                repetible=True,
-                maximo_instancias=2,
-            ),
-        ),
-    ),
-    "sPCA": ModeloReporte(
-        "sPCA",
-        False,
-        (
-            # El sPCA se ajusta por bloque: hay una figura de cada tipo por
-            # bloque. El PDF toma las primeras instancias de cada una (el
-            # presupuesto de páginas manda).
-            FiguraClave(
-                "pca",
-                SECCION_RESUMEN,
-                "figura_pca",
-                repetible=True,
-                maximo_instancias=1,
-            ),
-            FiguraClave(
-                "biomarkers",
-                SECCION_BIOMARCADORES,
-                "figura_biomarkers",
-                repetible=True,
-                maximo_instancias=2,
-            ),
-            FiguraClave(
-                "variables",
-                SECCION_RESUMEN,
-                "figura_variables",
-                repetible=True,
-                maximo_instancias=1,
-            ),
-        ),
-    ),
+    "PCA": ModeloReporte("PCA", False, FIGURAS_POR_BLOQUE),
+    "sPCA": ModeloReporte("sPCA", False, FIGURAS_POR_BLOQUE),
+    "iPCA": ModeloReporte("iPCA", False, FIGURAS_POR_BLOQUE),
+    "siPCA": ModeloReporte("siPCA", False, FIGURAS_POR_BLOQUE),
     "sPLS-DA": ModeloReporte(
         "sPLS-DA",
         True,

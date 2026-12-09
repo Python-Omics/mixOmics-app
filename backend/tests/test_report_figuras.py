@@ -29,6 +29,7 @@ MEDIDAS_REALES = {
     "heatmap": (2368, 1595),
     "biomarkers": (2357, 1045),
     "pca": (1069, 870),
+    "variables": (1069, 870),
 }
 
 
@@ -48,8 +49,12 @@ def test_las_figuras_clave_de_cada_tipo_de_modelo_estan_en_un_solo_lugar() -> No
         "heatmap",
         "biomarkers",
     ]
-    # D1: la ruta PCA no dibuja loading plot, así que la regla no lo pide.
-    assert [f.clave for f in reglas.figuras_clave("PCA")] == ["pca"]
+    # La PCA dibuja el trío (sample plot, loading plot y círculo), como el sPCA.
+    assert [f.clave for f in reglas.figuras_clave("PCA")] == [
+        "pca",
+        "biomarkers",
+        "variables",
+    ]
 
     secciones = {f.clave: f.seccion for f in reglas.figuras_clave("DIABLO")}
     assert secciones["circos"] == reglas.SECCION_RESUMEN
@@ -80,9 +85,14 @@ def test_el_reporte_de_diablo_embebe_el_panel_de_pesos_de_los_biomarcadores(
     assert "biomarkers.png" in texto
 
 
-def test_el_reporte_de_pca_embebe_el_sample_plot(tmp_path: Path) -> None:
-    """S7: en un PCA la figura clave es el sample plot."""
-    figuras = {"pca": _png_real("pca", tmp_path)}
+def test_el_reporte_de_pca_embebe_el_sample_plot_y_el_circulo(
+    tmp_path: Path,
+) -> None:
+    """S7: en un PCA entran el sample plot y el círculo de variables."""
+    figuras = {
+        "pca": _png_real("pca", tmp_path),
+        "variables": _png_real("variables", tmp_path),
+    }
 
     destino = tmp_path / "reporte.pdf"
     salida = generar_reporte(
@@ -91,24 +101,32 @@ def test_el_reporte_de_pca_embebe_el_sample_plot(tmp_path: Path) -> None:
         figuras=figuras,
     )
 
-    assert salida["figuras_incluidas"] == 1
+    assert salida["figuras_incluidas"] == 2
     assert salida["figuras_ausentes"] == []
     texto = _texto_del_pdf(destino)
     assert etiqueta("figura_pca", "es") in texto
+    assert etiqueta("figura_variables", "es") in texto
 
 
-def test_el_reporte_de_pca_no_anuncia_una_figura_que_el_modelo_no_dibuja(
-    tmp_path: Path,
-) -> None:
-    """D1: una figura que el modelo nunca dibuja no se anuncia como falta."""
+def test_el_reporte_de_pca_no_anuncia_el_loading_plot(tmp_path: Path) -> None:
+    """La sección de biomarcadores es de los modelos supervisados.
+
+    El loading plot de un PCA no se renderiza (la PCA no es supervisada) y
+    tampoco se anuncia como falta: no es una ausencia del documento.
+    """
+    figuras = {
+        "pca": _png_real("pca", tmp_path),
+        "variables": _png_real("variables", tmp_path),
+    }
+
     destino = tmp_path / "reporte.pdf"
     salida = generar_reporte(
         resultado=_resultado_de_prueba(model_type="PCA"),
         destino=destino,
-        figuras={"pca": _png_real("pca", tmp_path)},
+        figuras=figuras,
     )
 
-    assert salida["figuras_incluidas"] == 1
+    assert salida["figuras_incluidas"] == 2
     assert salida["figuras_ausentes"] == []
     texto = _texto_del_pdf(destino)
     assert "no disponible" not in texto
@@ -127,7 +145,7 @@ def test_el_reporte_de_pca_conserva_el_recuadro_si_no_hay_sample_plot(
     )
 
     assert salida["figuras_incluidas"] == 0
-    assert salida["figuras_ausentes"] == ["pca"]
+    assert salida["figuras_ausentes"] == ["pca", "variables"]
     texto = _texto_del_pdf(destino)
     assert "no disponible" in texto
     assert etiqueta("figura_pca", "es") in texto
@@ -247,7 +265,7 @@ def test_el_reporte_sin_figuras_avisa_de_cada_figura_clave(tmp_path: Path) -> No
     ]
 
 
-def test_un_pca_de_varios_bloques_incrusta_dos_sample_plots(tmp_path: Path) -> None:
+def test_un_pca_de_varios_bloques_incrusta_un_sample_plot(tmp_path: Path) -> None:
     """D2: la clave repetida entra hasta su tope, y el recorte se dice."""
     bloques = ["breast_TCGA_mrna.csv", "breast_TCGA_mirna.csv", "breast_TCGA_protein.csv"]
     figuras = {}
@@ -267,19 +285,19 @@ def test_un_pca_de_varios_bloques_incrusta_dos_sample_plots(tmp_path: Path) -> N
         figuras=figuras,
     )
 
-    assert salida["figuras_incluidas"] == 2
-    assert salida["figuras_ausentes"] == []
+    assert salida["figuras_incluidas"] == 1
+    assert salida["figuras_ausentes"] == ["variables"]
     texto = _texto_del_pdf(destino)
     assert etiqueta("figuras_truncadas", "es").format(
         rotulo=etiqueta("figura_pca", "es"),
-        mostradas=2,
+        mostradas=1,
         bloques=3,
     ) in texto
     # Cada sample plot dice a qué bloque pertenece.
     rotulo = etiqueta("figura_pca", "es")
     assert f"{rotulo} — breast_TCGA_mrna" in texto
-    assert f"{rotulo} — breast_TCGA_mirna" in texto
-    # El tercero quedó fuera y el recorte lo dice.
+    # Los otros dos quedaron fuera y el recorte lo dice.
+    assert f"{rotulo} — breast_TCGA_mirna" not in texto
     assert f"{rotulo} — breast_TCGA_protein" not in texto
 
 
@@ -288,7 +306,7 @@ def test_la_seleccion_agrupa_las_instancias_repetidas_de_un_bloque(
 ) -> None:
     """La regla sabe que hay una figura por bloque, con su bloque."""
     figuras = {}
-    for nombre in ("scores_gene", "scores_lipid", "scores_proteina"):
+    for nombre in ("biomarkers_gene", "biomarkers_lipid", "biomarkers_proteina"):
         ruta = tmp_path / f"{nombre}.png"
         ruta.write_bytes(_png_minimo(24, 16))
         figuras[nombre] = ruta
@@ -299,13 +317,13 @@ def test_la_seleccion_agrupa_las_instancias_repetidas_de_un_bloque(
             "blocks": ["gene.csv", "lipid.csv", "proteina.csv"],
         },
         {
-            "pca": figuras["scores_gene"],
-            "pca:scores_lipid": figuras["scores_lipid"],
-            "pca:scores_proteina": figuras["scores_proteina"],
+            "biomarkers": figuras["biomarkers_gene"],
+            "biomarkers:biomarkers_lipid": figuras["biomarkers_lipid"],
+            "biomarkers:biomarkers_proteina": figuras["biomarkers_proteina"],
         },
     )
 
-    assert [entrada.bloque for entrada in seleccion.resumen] == ["gene", "lipid"]
+    assert [entrada.bloque for entrada in seleccion.biomarcadores] == ["gene", "lipid"]
     assert seleccion.truncadas[0].bloques == 3
     assert seleccion.truncadas[0].mostradas == 2
 
@@ -326,17 +344,23 @@ def test_el_bloque_de_una_figura_no_se_confunde_con_otro_que_lo_empieza(
 ) -> None:
     """Un bloque que es prefijo de otro no se lleva el nombre del otro."""
     figuras = {}
-    for nombre in ("scores_gene", "scores_gene2"):
+    for nombre in ("biomarkers_gene", "biomarkers_gene2"):
         ruta = tmp_path / f"{nombre}.png"
         ruta.write_bytes(_png_minimo(24, 16))
         figuras[nombre] = ruta
 
     seleccion = reglas.seleccionar(
         {"model_type": "PCA", "blocks": ["gene.csv", "gene2.csv"]},
-        {"pca": figuras["scores_gene"], "pca:scores_gene2": figuras["scores_gene2"]},
+        {
+            "biomarkers": figuras["biomarkers_gene"],
+            "biomarkers:biomarkers_gene2": figuras["biomarkers_gene2"],
+        },
     )
 
-    assert [entrada.bloque for entrada in seleccion.resumen] == ["gene", "gene2"]
+    assert [entrada.bloque for entrada in seleccion.biomarcadores] == [
+        "gene",
+        "gene2",
+    ]
 
 
 def test_la_tabla_de_biomarcadores_no_aparece_en_un_modelo_no_supervisado(

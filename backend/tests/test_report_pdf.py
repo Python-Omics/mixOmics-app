@@ -629,8 +629,12 @@ def test_el_reporte_del_job_pca_real_cabe_en_seis_paginas(tmp_path: Path) -> Non
     assert esperado in _texto(destino)
 
 
-def test_el_reporte_del_job_pca_real_incrusta_dos_sample_plots(tmp_path: Path) -> None:
-    """D1 y D2 con datos reales: dos sample plots y ningún recuadro de falta."""
+def test_el_reporte_del_job_pca_real_incrusta_un_sample_plot(tmp_path: Path) -> None:
+    """D1 y D2 con datos reales: un sample plot y el círculo que falta.
+
+    El job real es de antes del trío: tiene los sample plots pero no el
+    círculo, así que el círculo se anuncia como ausente.
+    """
     resultado, figuras = _resultado_real(JOB_PCA_REAL)
 
     destino = tmp_path / "reporte.pdf"
@@ -640,13 +644,13 @@ def test_el_reporte_del_job_pca_real_incrusta_dos_sample_plots(tmp_path: Path) -
         figuras=figuras,
     )
 
-    assert salida["figuras_incluidas"] == 2
-    assert salida["figuras_ausentes"] == []
+    assert salida["figuras_incluidas"] == 1
+    assert salida["figuras_ausentes"] == ["variables"]
     texto = _texto(destino)
-    assert "no disponible" not in texto
+    assert "no disponible" in texto
     assert etiqueta("figuras_truncadas", "es").format(
         rotulo=etiqueta("figura_pca", "es"),
-        mostradas=2,
+        mostradas=1,
         bloques=len(resultado["blocks"]),
     ) in texto
 
@@ -1179,7 +1183,11 @@ def test_los_modelos_con_nombre_en_mixto_encuentran_su_plan_de_figuras() -> None
     """
     from app.report.figuras import figuras_clave
 
-    assert [f.clave for f in figuras_clave("PCA")] == ["pca"]
+    assert [f.clave for f in figuras_clave("PCA")] == [
+        "pca",
+        "biomarkers",
+        "variables",
+    ]
     assert [f.clave for f in figuras_clave("DIABLO")] == [
         "circos",
         "network",

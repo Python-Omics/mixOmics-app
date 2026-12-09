@@ -612,7 +612,11 @@ def test_un_pca_sano_no_tiene_avisos(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """El PCA sano trae ``warnings: []`` y sus figuras de siempre."""
+    """El PCA sano trae ``warnings: []`` y sus figuras de siempre.
+
+    Son las tres por bloque (sample plot, loading plot y círculo): el
+    ejemplo tiene dos bloques, así que seis figuras.
+    """
     spec = _spec(tmp_path, modelo="PCA")
 
     worker.run_job(spec)
@@ -621,7 +625,7 @@ def test_un_pca_sano_no_tiene_avisos(
         (tmp_path / "result.json").read_text(encoding="utf-8")
     )
     assert resultado["warnings"] == []
-    assert len(resultado["figures"]) == 2
+    assert len(resultado["figures"]) == 6
 
 
 # ---------------------------------------------------------------------------

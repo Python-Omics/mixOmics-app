@@ -54,7 +54,11 @@ def test_el_job_produce_un_png_y_lo_lista_en_las_figuras(
     esperar_job: Callable[..., dict[str, Any]],
     data_dir: Path,
 ) -> None:
-    """El job deja un PNG en su directorio y lo lista en ``result.figures``."""
+    """El job deja un PNG en su directorio y lo lista en ``result.figures``.
+
+    La PCA dibuja tres figuras por bloque: el sample plot, el loading plot y
+    el círculo de variables.
+    """
     write_block("gene.csv", CONTENIDO_GENE)
     dataset_id = crear_dataset([{"name": "gene.csv", "role": "block"}])
 
@@ -72,7 +76,7 @@ def test_el_job_produce_un_png_y_lo_lista_en_las_figuras(
 
     assert job["status"] == "completed", job
     figuras = job["result"]["figures"]
-    assert len(figuras) == 1, figuras
+    assert len(figuras) == 3, figuras
     figura = figuras[0]
     assert figura["kind"] == "pca"
     assert figura["mime"] == "image/png"
@@ -163,7 +167,7 @@ def test_el_sample_plot_se_genera_sin_variable_de_clase(
     job = esperar_job(aceptado.json()["job_id"])
 
     assert job["status"] == "completed", job
-    assert len(job["result"]["figures"]) == 1, job["result"]["figures"]
+    assert len(job["result"]["figures"]) == 3, job["result"]["figures"]
     png = data_dir / "jobs" / job["job_id"] / "scores_gene.png"
     assert png.is_file()
     assert png.read_bytes().startswith(FIRMA_PNG)
@@ -198,8 +202,8 @@ def test_el_sample_plot_se_colorea_por_la_clase_cuando_hay_target(
 
     assert job_con_clase["status"] == "completed", job_con_clase
     assert job_sin_clase["status"] == "completed", job_sin_clase
-    assert len(job_con_clase["result"]["figures"]) == 1
-    assert len(job_sin_clase["result"]["figures"]) == 1
+    assert len(job_con_clase["result"]["figures"]) == 3
+    assert len(job_sin_clase["result"]["figures"]) == 3
 
     png_con_clase = (
         data_dir / "jobs" / job_con_clase["job_id"] / "scores_gene.png"
@@ -261,17 +265,17 @@ def test_sin_variable_de_clase_el_metadata_tiene_una_fila_por_muestra() -> None:
     assert list(metadata.columns) == []
 
 
-def test_con_un_solo_componente_el_job_termina_sin_figura(
+def test_con_un_solo_componente_el_job_termina_sin_figuras_bidimensionales(
     client: Any,
     write_block: Callable[[str, str], Path],
     crear_dataset: Callable[..., str],
     esperar_job: Callable[..., dict[str, Any]],
     data_dir: Path,
 ) -> None:
-    """El sample plot es bidimensional: con un componente no se genera figura.
+    """El sample plot y el círculo son bidimensionales: con un componente no hay.
 
-    El análisis no se pierde por eso: el job termina con su resultado y sin
-    figuras.
+    El loading plot solo usa el componente 1, así que sale igual. El análisis
+    no se pierde por eso: el job termina con su resultado.
     """
     write_block("gene.csv", CONTENIDO_GENE)
     dataset_id = crear_dataset([{"name": "gene.csv", "role": "block"}])
@@ -279,7 +283,9 @@ def test_con_un_solo_componente_el_job_termina_sin_figura(
     job = _correr_pca(client, esperar_job, dataset_id, n_components=1)
 
     assert job["status"] == "completed", job
-    assert job["result"]["figures"] == []
+    assert [figura["name"] for figura in job["result"]["figures"]] == [
+        "biomarkers_gene"
+    ]
     assert job["result"]["n_components"] == 1
     assert not (data_dir / "jobs" / job["job_id"] / "scores_gene.png").exists()
 

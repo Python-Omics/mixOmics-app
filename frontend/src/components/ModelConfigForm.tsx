@@ -91,6 +91,18 @@ const MODEL_PARAMETERS: Record<BackendModelType, ParameterDef[]> = {
       helpKey: 'model.keepXHelp',
     },
   ],
+  // El iPCA no selecciona variables: no muestra el control de keepX. No pide
+  // variable de clase (no es supervisado).
+  iPCA: [],
+  // El siPCA es el iPCA con selección de variables: el `keepX` es de cada
+  // bloque, como en el sPCA.
+  siPCA: [
+    {
+      kind: 'keepX',
+      labelKey: 'model.keepXLabel',
+      helpKey: 'model.keepXHelp',
+    },
+  ],
 };
 
 /**
@@ -128,6 +140,18 @@ const MODEL_OPTIONS: Array<{
     value: 'sPCA',
     label: 'sPCA',
     descriptionKey: 'model.descSpca',
+    requiresClasses: false,
+  },
+  {
+    value: 'iPCA',
+    label: 'iPCA',
+    descriptionKey: 'model.descIpca',
+    requiresClasses: false,
+  },
+  {
+    value: 'siPCA',
+    label: 'siPCA',
+    descriptionKey: 'model.descSipca',
     requiresClasses: false,
   },
 ];
@@ -312,7 +336,9 @@ export function ModelConfigForm({
     cfg.n_components >= 1 &&
     cfg.n_components <= 10 &&
     (!requiereClase || supervisedAvailable === true) &&
-    (modelo === 'PCA' || keepXSelection.valid) &&
+    // El PCA y el iPCA no muestran el control de keepX: no hay nada que
+    // validar de la selección de variables.
+    (modelo === 'PCA' || modelo === 'iPCA' || keepXSelection.valid) &&
     paletaValida;
 
   /** Actualiza un input y acota su valor al número de variables del bloque. */

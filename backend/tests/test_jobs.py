@@ -174,6 +174,15 @@ def test_cancelar_un_job_deja_el_estado_cancelled(
     assert cancelacion.status_code == 202, cancelacion.text
     assert cancelacion.json()["job_id"] == job_id
     assert proceso.poll() is not None
+
+    # La cancelacion es asincrona: el hilo del worker actualiza el estado
+    # cuando ve que el proceso hijo murio, asi que el estado puede seguir
+    # en "running" un instante despues del DELETE.
+    limite = time.monotonic() + 10
+    while time.monotonic() < limite:
+        if client.get(f"/v1/jobs/{job_id}/").json()["status"] == "cancelled":
+            break
+        time.sleep(0.05)
     assert client.get(f"/v1/jobs/{job_id}/").json()["status"] == "cancelled"
 
 

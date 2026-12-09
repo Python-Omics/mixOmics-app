@@ -13,6 +13,8 @@ const MODEL_BADGE: Record<ExampleDataset['suggestedModel'], string> = {
   'sPLS-DA': 'sPLS-DA',
   DIABLO: 'DIABLO',
   sPCA: 'sPCA',
+  iPCA: 'iPCA',
+  siPCA: 'siPCA',
 };
 
 /**

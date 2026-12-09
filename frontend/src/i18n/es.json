@@ -342,5 +342,7 @@
   "results.chatSources": "{count, plural, one {Ver la fuente} other {Ver las fuentes}}",
   "results.chatDraftNotice": "La respuesta la genera un modelo de lenguaje: es un borrador para orientar la investigación, no una conclusión biológica ni clínica.",
   "results.figureKind.variables": "Círculo de correlaciones (variables)",
-  "model.descSpca": "PCA con selección de variables: cada componente queda con unas pocas variables. No pide variable de clase."
+  "model.descSpca": "PCA con selección de variables: cada componente queda con unas pocas variables. No pide variable de clase.",
+  "model.descIpca": "PCA de componentes independientes (no supervisado). No pide variable de clase.",
+  "model.descSipca": "PCA de componentes independientes con selección de variables: cada componente queda con unas pocas variables. No pide variable de clase."
 }
