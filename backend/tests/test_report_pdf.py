@@ -1082,3 +1082,53 @@ def test_las_figuras_del_reporte_ocupan_mas_espacio(tmp_path: Path) -> None:
     ancha = max(medidas, key=lambda medida: medida[0])
     assert ancha[0] == pytest.approx(17.0, abs=0.05)
 
+
+
+def test_la_narrativa_del_llm_se_imprime_sin_asteriscos(tmp_path: Path) -> None:
+    """El markdown del modelo se convierte: el PDF no muestra los `**`.
+
+    El bug reportado: el texto del LLM salía con los asteriscos del markdown
+    porque el motor lo escapaba tal cual.
+    """
+    destino = tmp_path / "reporte.pdf"
+    generar_reporte(
+        resultado=_resultado(),
+        destino=destino,
+        idioma="es",
+        narrativa=(
+            "### Interpretación Ejecutiva\n"
+            "La varianza explicada es **85%** del total.\n"
+            "- Primer biomarcador: **CCNA2**\n"
+            "- Segundo: *E2F1*\n"
+        ),
+    )
+    texto = _texto(destino)
+
+    assert "**" not in texto
+    assert "###" not in texto
+    assert "Interpretación Ejecutiva" in texto
+    assert "85%" in texto
+    assert "CCNA2" in texto
+
+
+def test_el_descargo_del_llm_va_en_el_pdf(tmp_path: Path) -> None:
+    """Con narrativa, el PDF dice que lo escribió una IA (RB-12)."""
+    destino = tmp_path / "reporte.pdf"
+    generar_reporte(
+        resultado=_resultado(),
+        destino=destino,
+        idioma="es",
+        narrativa="Una interpretación.",
+    )
+    texto = _texto(destino)
+
+    assert "Inteligencia Artificial" in texto
+    assert etiqueta("descargo_llm", "es")[:60] in texto.replace("\n", " ")
+
+
+def test_sin_narrativa_no_hay_descargo_del_llm(tmp_path: Path) -> None:
+    """La interpretación determinista no es del LLM: no lleva el descargo."""
+    destino = tmp_path / "reporte.pdf"
+    generar_reporte(resultado=_resultado(), destino=destino, idioma="es")
+
+    assert "Inteligencia Artificial" not in _texto(destino)

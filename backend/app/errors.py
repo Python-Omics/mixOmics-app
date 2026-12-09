@@ -147,6 +147,8 @@ class WarningCode(StrEnum):
 
     # Avisos del job de reporte (familia propia: "job.warnings")
     W_REPORT_FIGURE_MISSING = "W_REPORT_FIGURE_MISSING"
+    W_REPORT_NARRATIVE_UNAVAILABLE = "W_REPORT_NARRATIVE_UNAVAILABLE"
+    W_REPORT_NARRATIVE_TRUNCATED = "W_REPORT_NARRATIVE_TRUNCATED"
 
 
 #: Estado HTTP de cada código, según la columna HTTP de §5.4.
@@ -228,6 +230,8 @@ CODIGOS_DE_AVISO_FIGURA: frozenset[str] = frozenset(
 CODIGOS_DE_AVISO_JOB: frozenset[str] = frozenset(
     {
         WarningCode.W_REPORT_FIGURE_MISSING.value,
+        WarningCode.W_REPORT_NARRATIVE_UNAVAILABLE.value,
+        WarningCode.W_REPORT_NARRATIVE_TRUNCATED.value,
     }
 )
 

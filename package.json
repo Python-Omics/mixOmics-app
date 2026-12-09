@@ -21,12 +21,13 @@
     "dev": "npm run setup && npm run up && node scripts/run-electron.mjs",
     "dev:electron": "node scripts/run-electron.mjs",
     "smoke:image": "docker buildx build --build-context omics=../omics -f docker/backend.Dockerfile --target base -t pythomics-backend:base --load . && docker buildx build -f docker/smoke.Dockerfile -t pythomics-smoke:dev --load .",
-    "test": "npm run test:backend && npm run test:e2e && npm run test:smoke",
+    "test": "npm run test:backend && npm run test:electron && npm run test:e2e && npm run test:smoke",
     "test:backend": "docker compose --profile test run --rm backend-tests",
     "test:library": "docker compose --profile test run --rm library-tests",
     "test:e2e": "docker compose --profile test run --rm e2e",
     "test:smoke": "docker compose --profile test run --rm smoke",
     "diagnostico": "node scripts/diagnostico.mjs",
-    "simular-primera-vez": "node scripts/simular-primera-vez.mjs"
+    "simular-primera-vez": "node scripts/simular-primera-vez.mjs",
+    "test:electron": "npm --prefix frontend run test:electron"
   }
 }

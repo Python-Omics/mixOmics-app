@@ -145,6 +145,14 @@ export type InstallApiMockOptions = {
  * Los valores están repetidos dentro de `installApiMock` porque la función
  * se serializa al browser y no puede leer el módulo.
  */
+/**
+ * El puerto del servidor de Vite que levantan los tests.
+ *
+ * Con `PUERTO_E2E` se corre en otro: si la app está abierta en el 5173
+ * (Vite), los tests no pueden levantar el suyo ahí.
+ */
+export const PUERTO_E2E = process.env.PUERTO_E2E ?? '5173';
+
 export const MOCK_DATASET_ID = 'ds_mock000001';
 export const MOCK_JOB_ID = 'job_mock000001';
 
@@ -221,6 +229,8 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
   const JOB_PATH = /^\/v1\/jobs\/[^/]+\/$/;
   const LLM_PROVIDERS_PATH = /^\/v1\/llm\/proveedores$/;
   const LLM_MODELS_PATH = /^\/v1\/llm\/modelos/;
+  const RAG_ESTADO_PATH = /^\/v1\/rag\/estado$/;
+  const RAG_CHAT_PATH = /^\/v1\/rag\/chat$/;
   const LLM_CONFIG_PATH = /^\/v1\/llm\/config$/;
 
   /** Etapas por defecto: el ciclo completo del pipeline. */
@@ -305,6 +315,31 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
   // Los proveedores de LLM: el contrato los exige y el flujo de análisis no
   // los pide (son del panel de Servicios Externos), así que se declaran.
   registrar(
+    'POST',
+    '/v1/rag/chat',
+    ok(200, {
+      answer:
+        'El primer componente explica **87.04%** de la varianza.\n\n' +
+        '### Correlaciones\n\n- mrna y proteina: 0.935',
+      sources: [
+        {
+          source: 'knowledge/biomarcadores.md',
+          score: 0.87,
+          excerpt: 'Los loadings miden la relacion de cada variable con el componente.',
+        },
+      ],
+    }),
+  );
+  registrar(
+    'GET',
+    '/v1/rag/estado',
+    ok(200, {
+      disponible: true,
+      indice: true,
+      modelo_embeddings: 'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2',
+    }),
+  );
+  registrar(
     'GET',
     '/v1/llm/proveedores',
     ok(200, {
@@ -369,6 +404,14 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
   let pollReporte = 0;
   /** Si el job fue cancelado con `DELETE /v1/jobs/{id}/`. */
   let cancelled = false;
+  /**
+   * Si el "almacén de claves" del mock tiene una clave guardada.
+   *
+   * El mock lo lleva en memoria para que el panel "Servicios externos"
+   * vea el efecto de guardar y borrar: sin esto el estado sería siempre
+   * "sin clave" y el round trip no se podría comprobar.
+   */
+  let claveGuardada = false;
 
   /**
    * IDs de muestra de un bloque simulado.
@@ -644,6 +687,13 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
         ],
       });
     }
+    if (RAG_ESTADO_PATH.test(path)) {
+      return ok(200, {
+        disponible: true,
+        indice: true,
+        modelo_embeddings: 'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2',
+      });
+    }
     if (LLM_MODELS_PATH.test(path)) {
       return ok(200, {
         proveedor: 'ollama',
@@ -688,6 +738,20 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
 
   /** Respuesta del POST, según la ruta. */
   function responderPost(path: string, body?: unknown): ApiResponse<unknown> {
+    if (RAG_CHAT_PATH.test(path)) {
+      return ok(200, {
+        answer:
+          'El primer componente explica **87.04%** de la varianza.\n\n' +
+          '### Correlaciones\n\n- mrna y proteina: 0.935',
+        sources: [
+          {
+            source: 'knowledge/biomarcadores.md',
+            score: 0.87,
+            excerpt: 'Los loadings miden la relacion de cada variable con el componente.',
+          },
+        ],
+      });
+    }
     if (path === DATASETS_PATH) {
       if (options.datasetResponse) {
         return options.datasetResponse;
@@ -816,6 +880,28 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
     getBackendStatus: () => Promise.resolve(mockStatus),
     restartBackend: () => Promise.resolve({ ok: false, error: 'mock' }),
     getPathForFile: (file: File) => `/tmp/pythomics-mock/${file.name}`,
+    // La custodia de la clave: el renderer nunca recibe el texto plano, así
+    // que el mock solo informa el estado.
+    llmKey: {
+      status: () =>
+        Promise.resolve({
+          disponible: true,
+          configurada: claveGuardada,
+          // El "final" es lo único que sale de la clave, como en el almacén
+          // real (RNF-S-1).
+          final: claveGuardada ? '••••1234' : null,
+        }),
+      // No se registra en `calls`: ahí solo van llamadas HTTP y ese array se
+      // recorre buscando por `path`.
+      set: () => {
+        claveGuardada = true;
+        return Promise.resolve({ ok: true });
+      },
+      clear: () => {
+        claveGuardada = false;
+        return Promise.resolve({ ok: true });
+      },
+    },
     api: {
       request: <T = unknown>(method: string, path: string, body?: unknown) => {
         calls.push({ method, path, body });
@@ -1625,7 +1711,7 @@ export default defineConfig({
   reporter: 'list',
 
   use: {
-    baseURL: 'http://127.0.0.1:5173',
+    baseURL: `http://127.0.0.1:${PUERTO_E2E}`,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     // El puerto de DevTools es lo que permite al recolector hablar con el
@@ -1640,8 +1726,8 @@ export default defineConfig({
   // garantiza que siempre se levante uno fresco (evita falsos negativos
   // cuando un server previo se quedó colgado).
   webServer: {
-    command: 'npm run dev:vite',
-    url: 'http://127.0.0.1:5173',
+    command: `npm run dev:vite -- --port ${PUERTO_E2E} --strictPort`,
+    url: `http://127.0.0.1:${PUERTO_E2E}`,
     reuseExistingServer: false,
     timeout: 60_000,
   },

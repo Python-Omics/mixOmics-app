@@ -44,10 +44,21 @@ def main() -> int:
 
     check(api_mod._rag is not None, "app.api puede importar app.rag (deps instaladas)")
 
+    from app.llm.cliente import cliente_configurado
+    from app.llm.config import leer_configuracion
     from app.rag.config import get_settings
 
     cfg = get_settings()
-    print(f"  · LLM configurado: {cfg.ollama_model} @ {cfg.ollama_base_url}")
+    # El proveedor y el modelo effective son los de la CONFIGURACION (la que
+    # elige el usuario en la app), no los del entorno: el default de la app
+    # (llama3.1:8b) no esta en ninguna instalacion.
+    configuracion = leer_configuracion()
+    cliente = cliente_configurado()
+    modelo_efectivo = configuracion.modelo or cfg.ollama_model
+    print(
+        f"  · LLM configurado: {configuracion.proveedor}/{modelo_efectivo}"
+        f" @ {cfg.ollama_base_url}"
+    )
 
     paso("2 · el cache del modelo de embeddings")
     cache = Path(os.environ.get("HF_HOME", ""))
@@ -69,11 +80,11 @@ def main() -> int:
         # El modelo configurado tiene que existir en Ollama: el default de la
         # app (llama3.1:8b) no esta en ninguna instalacion.
         check(
-            cfg.ollama_model in modelos,
-            f"el modelo configurado esta en Ollama: {cfg.ollama_model}",
+            modelo_efectivo in modelos,
+            f"el modelo configurado esta en Ollama: {modelo_efectivo}",
         )
-        if cfg.ollama_model not in modelos:
-            print("  · (fija PYTHOMICS_OLLAMA_MODEL a uno de los anteriores)")
+        if modelo_efectivo not in modelos:
+            print("  · (elegi el modelo en Servicios externos, en la app)")
 
     paso("4 · el indice se construye (o ya estaba)")
     from app.rag.index_store import ensure_index
@@ -98,6 +109,7 @@ def main() -> int:
         salida = answer_question(
             "¿Que variables tienen el peso mas alto? Responde en una frase.",
             language="es",
+            proveedor=cliente,
         )
     except Exception as exc:
         check(False, f"la consulta fallo: {type(exc).__name__}: {exc}")
@@ -118,19 +130,29 @@ def main() -> int:
 
     job = max(jobs, key=lambda j: j.stat().st_mtime)
     resultado = json.loads((job / "result.json").read_text(encoding="utf-8"))
+    from app.llm.cliente import cliente_configurado
     from app.rag.report import _build_narrative
 
+    # El cliente configurado, como el worker: si la narrativa usara el cliente
+    # global, hablaría con el modelo del entorno (que puede no estar
+    # instalado en esta máquina).
+    cliente = cliente_configurado()
     try:
-        narrativa = _build_narrative(job.name, "es")
+        narrativa = _build_narrative(job.name, "es", proveedor=cliente)
     except Exception as exc:
         check(False, f"la narrativa fallo: {type(exc).__name__}: {exc}")
         return 1
 
     check(bool(narrativa.strip()), f"la narrativa tiene texto ({len(narrativa)} caracteres)")
-    # La funcion traga los errores y devuelve un placeholder: si aparece, el
-    # camino LLM NO anduvo aunque haya texto.
-    placeholder = "no disponible" in narrativa.lower() or "unavailable" in narrativa.lower()
-    check(not placeholder, "la narrativa no es el placeholder de error")
+    # El corte se comprueba con el `finish_reason` de la API: "length" quiere
+    # decir que el modelo se topó con el tope de tokens y la respuesta quedó
+    # a medias (era lo que pasaba con el tope de 600).
+    check(
+        getattr(cliente, "ultimo_finish_reason", None) != "length",
+        "la narrativa no se cortó por el tope de tokens",
+    )
+    # El modelo escribe markdown: el motor lo convierte para el PDF.
+    check("###" in narrativa, "la narrativa viene en markdown (encabezados)")
     print(f"  · narrativa (300 primeros caracteres):\n    {narrativa[:300]}")
 
     paso("7 · el PDF determinista (sin LLM) sigue funcionando")

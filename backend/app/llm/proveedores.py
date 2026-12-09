@@ -116,6 +116,11 @@ class LLMCompatible(OpenAI):
 
     context_window: int = 8192
 
+    #: Por qué terminó la última respuesta ("stop", "length"...). "length"
+    #: significa que el modelo se topó con el tope de tokens: la respuesta
+    #: quedó **cortada**. El worker lo lee para avisar.
+    ultimo_finish_reason: str | None = None
+
     @property
     def metadata(self) -> LLMMetadata:
         return LLMMetadata(
@@ -125,6 +130,21 @@ class LLMCompatible(OpenAI):
             is_function_calling_model=False,
             model_name=self.model,
         )
+
+    def chat(self, messages: Any, **kwargs: Any) -> Any:
+        """Guarda por qué terminó la respuesta.
+
+        El motor de consulta no expone el `finish_reason` de la API: se lee
+        de la respuesta cruda del cliente OpenAI.
+        """
+        respuesta = super().chat(messages, **kwargs)
+        crudo = getattr(respuesta, "raw", None)
+        opciones = getattr(crudo, "choices", None) if crudo is not None else None
+        if opciones:
+            self.ultimo_finish_reason = getattr(
+                opciones[0], "finish_reason", None
+            )
+        return respuesta
 
 
 def construir_llm(

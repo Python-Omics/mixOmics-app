@@ -222,6 +222,10 @@ class JobManager:
         # tardar minutos, y con una sola cola bloquearía los análisis.
         self._report_queue: queue.Queue[str | None] = queue.Queue()
         self._states: dict[str, _JobState] = {}
+        # Las claves de LLM viven SOLO en memoria: el spec.json se escribe en
+        # disco y la clave no puede quedar ahí (RNF-S-1). Se leen al encolar
+        # el job y se pasan al proceso hijo por el entorno.
+        self._llm_keys: dict[str, str] = {}
         self._lock = threading.RLock()
         self._stopping = False
         self._thread = threading.Thread(
@@ -302,6 +306,7 @@ class JobManager:
         language: str = "es",
         include_llm_narrative: bool = False,
         dataset_name: str | None = None,
+        llm_key: str | None = None,
     ) -> str:
         """Crea la especificación de un job de reporte y lo encola.
 
@@ -347,6 +352,8 @@ class JobManager:
 
         with self._lock:
             self._states[job_id] = _JobState(status="queued", kind=KIND_REPORT)
+            if llm_key:
+                self._llm_keys[job_id] = llm_key
         self._report_queue.put(job_id)
         return job_id
 
@@ -514,6 +521,11 @@ class JobManager:
             kind = state.kind
 
         backend_dir = Path(__file__).resolve().parent.parent
+        entorno = os.environ.copy()
+        with self._lock:
+            clave = self._llm_keys.get(job_id)
+        if clave:
+            entorno["PYTHOMICS_LLM_KEY"] = clave
         try:
             with paths.log.open("ab") as log:
                 process = subprocess.Popen(
@@ -526,6 +538,7 @@ class JobManager:
                     cwd=str(backend_dir),
                     stdout=log,
                     stderr=subprocess.STDOUT,
+                    env=entorno,
                 )
         except OSError as exc:
             error = ApiError(
@@ -555,6 +568,7 @@ class JobManager:
         return_code = process.wait()
 
         with self._lock:
+            self._llm_keys.pop(job_id, None)
             state = self._states[job_id]
             state.process = None
             if state.status == "cancelled":

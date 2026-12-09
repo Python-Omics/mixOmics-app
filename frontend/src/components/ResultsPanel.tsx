@@ -22,9 +22,11 @@ import { useLang, useTranslate, type Translate } from '../i18n';
 import type { MessageKey } from '../i18n/messages';
 import {
   resolveWarningMessageKey,
+  MOTIVOS_NARRATIVA,
   SUPPORTED_JOB_WARNING_KEYS,
 } from '../lib/warnings';
 import { BiomarkersTable } from './BiomarkersTable';
+import { KnowledgeChat } from './KnowledgeChat';
 import { CheckIcon, CloseIcon, WarningIcon } from './icons';
 
 type Props = {
@@ -118,12 +120,13 @@ function FigureWarningsBanner({ avisos }: { avisos: AvisoDelBanner[] }) {
   // Un grupo por código, en el orden en que llegaron los avisos.
   const grupos = new Map<
     string,
-    { messageKey: string; cantidad: number; figuras: string[] }
+    { messageKey: string; cantidad: number; figuras: string[]; motivo: string | null }
   >();
 
   for (const aviso of avisos) {
     const nombre = aviso.detail?.figure;
     const etiqueta = nombre ? etiquetaDeFigura(t, nombre) : null;
+    const motivo = aviso.detail?.motivo ?? null;
     const grupo = grupos.get(aviso.code);
     if (grupo) {
       grupo.cantidad += 1;
@@ -136,12 +139,25 @@ function FigureWarningsBanner({ avisos }: { avisos: AvisoDelBanner[] }) {
       messageKey: aviso.message_key,
       cantidad: 1,
       figuras: etiqueta ? [etiqueta] : [],
+      motivo,
     });
   }
 
   const lineas = [...grupos.entries()].map(([codigo, grupo]) => {
     const clave = resolverClaveDeAviso(grupo.messageKey);
     const figuras = grupo.figuras.join(', ');
+
+    // La narrativa del LLM no nombra figuras: su motivo va en el mensaje.
+    if (clave && grupo.motivo) {
+      const claveMotivo = MOTIVOS_NARRATIVA[grupo.motivo];
+      return {
+        codigo,
+        texto: t(clave, {
+          count: grupo.cantidad,
+          motivo: claveMotivo ? t(claveMotivo as MessageKey) : grupo.motivo,
+        }),
+      };
+    }
 
     // Clave desconocida (o sin figura nombrada): texto genérico, nunca la
     // clave cruda (S4.4).
@@ -1291,6 +1307,10 @@ export function ResultsPanel({ result, jobId }: Props) {
       {result.biomarkers.length > 0 && (
         <BiomarkersTable biomarkers={result.biomarkers} />
       )}
+
+      {/* El chat va al final: primero se ven los resultados, después se
+          pregunta sobre ellos. Es opcional y avisa si no está disponible. */}
+      <KnowledgeChat jobId={jobId} />
 
       <section
         className="card p-6 space-y-2"

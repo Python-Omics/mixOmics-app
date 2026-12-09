@@ -24,6 +24,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.electron.json",
     "test:e2e": "playwright test",
+    "test:electron": "node --test \"electron/tests/*.test.cjs\"",
     "test:e2e:headed": "playwright test --headed",
     "test:coverage": "cross-env PW_COVERAGE=1 playwright test --project=chromium --workers=1",
     "check:i18n": "node scripts/check-i18n.mjs"

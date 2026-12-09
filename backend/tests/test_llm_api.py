@@ -152,3 +152,39 @@ def test_el_cuerpo_de_la_configuracion_no_acepta_una_clave(
 
     assert respuesta.status_code == 422, respuesta.text
     assert "api_key" in respuesta.text
+
+
+def test_el_chat_usa_el_proveedor_configurado(
+    client: Any, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """El chat tiene que hablar con el proveedor que el usuario eligió.
+
+    El caso real: con `qwen2.5:1.5b` configurado, el chat seguía usando el
+    cliente global de llama_index (`llama3.1:8b`), que no existe en la
+    máquina del usuario. La ruta ahora arma el cliente configurado.
+    """
+    from app import api as api_modulo
+    from app.llm.config import ConfiguracionLLM, guardar_configuracion
+
+    guardar_configuracion(
+        ConfiguracionLLM(proveedor="ollama", modelo="qwen2.5:1.5b"),
+        data_dir=data_dir,
+    )
+
+    capturado: dict[str, Any] = {}
+
+    def _answer(*args: Any, **kwargs: Any) -> dict:
+        capturado.update(kwargs)
+        return {"answer": "ok", "sources": []}
+
+    monkeypatch.setattr(api_modulo._rag, "answer_question", _answer)
+
+    respuesta = client.post(
+        "/v1/rag/chat",
+        json={"question": "¿qué dice?", "language": "es"},
+    )
+
+    assert respuesta.status_code == 200, respuesta.text
+    cliente = capturado.get("proveedor")
+    assert cliente is not None, "el chat no usó el cliente configurado"
+    assert cliente.model == "qwen2.5:1.5b"

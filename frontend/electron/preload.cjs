@@ -85,6 +85,16 @@ contextBridge.exposeInMainWorld('pyxAPI', {
       ipcRenderer.invoke('api:file', { jobId, name }),
   },
 
+  // --- Custodia de la clave del LLM ---
+  //
+  // El renderer puede guardar y borrar la clave, y preguntar por su estado,
+  // pero nunca la recibe: el texto plano no sale del proceso main.
+  llmKey: {
+    status: () => ipcRenderer.invoke('llm:key-status'),
+    set: (clave) => ipcRenderer.invoke('llm:key-set', { clave }),
+    clear: () => ipcRenderer.invoke('llm:key-clear'),
+  },
+
   // --- Exportación de figuras al disco ---
   //
   // El renderer NO manda rutas: solo el identificador del job y el nombre

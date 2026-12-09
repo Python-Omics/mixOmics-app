@@ -430,6 +430,11 @@ jobs:
       - name: Build (incluye el guardián de i18n)
         run: npm run build
 
+      - name: Política de la clave del LLM (node:test)
+        # La custodia de la clave vive en el proceso main: su política (a qué
+        # rutas viaja, a qué host) se prueba como funciones puras.
+        run: npm run test:electron
+
       - name: Instalar los navegadores de Playwright (Linux)
         if: runner.os == 'Linux'
         run: npx playwright install --with-deps chromium

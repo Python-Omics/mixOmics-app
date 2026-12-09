@@ -32,7 +32,24 @@ import { CATALOG_KEYS, type MessageKey } from '../i18n/messages';
  */
 export const SUPPORTED_JOB_WARNING_KEYS: ReadonlySet<string> = new Set([
   'job.warnings.reportFigureMissing',
+  'job.warnings.reportNarrativeUnavailable',
+  'job.warnings.reportNarrativeTruncated',
 ]);
+
+/**
+ * Los motivos por los que puede fallar la narrativa del LLM.
+ *
+ * El backend manda un código corto (`motivo`); el renderer lo traduce. La
+ * diferencia importa: "el modelo no existe" se arregla cambiando la
+ * configuración y "no responde" se arregla levantando Ollama.
+ */
+export const MOTIVOS_NARRATIVA: Readonly<Record<string, string>> = {
+  modelo_inexistente: 'job.warnings.narrativeReasonModelMissing',
+  clave_invalida: 'job.warnings.narrativeReasonBadKey',
+  proveedor_inalcanzable: 'job.warnings.narrativeReasonUnreachable',
+  tiempo_agotado: 'job.warnings.narrativeReasonTimeout',
+  error_desconocido: 'job.warnings.narrativeReasonUnknown',
+};
 
 /**
  * Resuelve la `message_key` de un aviso contra el catálogo.

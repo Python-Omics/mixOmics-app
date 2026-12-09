@@ -31,6 +31,7 @@ const os = require('node:os');
 const { pathToFileURL } = require('node:url');
 const { openAsBlob } = require('node:fs');
 const { BackendManager } = require('./backend.cjs');
+const { LlmKeyStore, pideClaveLlm, esLoopback } = require('./llmKey.cjs');
 
 const isDev = process.env.PYTHOMICS_DEV === '1';
 const BACKEND_PORT = 8501;
@@ -423,6 +424,96 @@ async function checkFigureChannel() {
     console.error('[smoke] el canal de figuras no respondió:', err.message);
     return false;
   }
+}
+
+/**
+ * Verifica la sección "Servicios externos" del modal de configuración (P6).
+ *
+ * Esta es la comprobación que junta toda la cadena: el renderer pide los
+ * proveedores y el estado por el puente IPC, el proceso main los pide al
+ * backend real con el token compartido, y el panel los pinta. Si el puente
+ * o el backend noodgieran, la sección queda vacía y esto falla.
+ *
+ * @returns {Promise<'ok'|'fail'>}
+ */
+async function checkExternalServices() {
+  // El copy vive en el catálogo: el smoke no escribe texto de la interfaz.
+  const es = require('../src/i18n/es.json');
+
+  const abrir = await mainWindow.webContents.executeJavaScript(`(() => {
+    const boton = [...document.querySelectorAll('button')]
+      .find((b) => b.getAttribute('aria-label') === ${JSON.stringify(es['nav.openSettings'])});
+    if (!boton) return 'sin-boton';
+    boton.click();
+    return 'ok';
+  })()`);
+  if (abrir !== 'ok') return 'fail';
+
+  const seccion = await mainWindow.webContents.executeJavaScript(`(() => {
+    const boton = [...document.querySelectorAll('[role="dialog"] nav button')]
+      .find((b) => b.textContent.trim() === ${JSON.stringify(es['settings.ext.section'])});
+    if (!boton) return 'sin-seccion';
+    boton.click();
+    return 'ok';
+  })()`);
+  if (seccion !== 'ok') return 'fail';
+
+  // Las filas de estado aparecen cuando llegan los datos del backend.
+  const filas = await mainWindow.webContents.executeJavaScript(`(async () => {
+    const esperar = async (texto) => {
+      for (let i = 0; i < 60; i++) {
+        const hay = [...document.querySelectorAll('[role="dialog"] li')]
+          .some((li) => li.textContent.includes(texto));
+        if (hay) return true;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      return false;
+    };
+    const clave = await esperar(${JSON.stringify(es['settings.ext.keyringLabel'])});
+    const indice = await esperar(${JSON.stringify(es['settings.ext.embeddingsLabel'])});
+    return clave && indice;
+  })()`);
+
+  return filas ? 'ok' : 'fail';
+}
+
+/**
+ * Verifica la custodia de la clave del LLM (P4).
+ *
+ * Si el sistema operativo tiene un almacén de secretos, se hace el camino
+ * completo: guardar, leer, comprobar que el archivo NO tiene la clave en
+ * claro y borrar. Si no hay almacén (un contenedor sin keyring), la
+ * comprobación se omite: no es un fallo de la app, es que el sistema no
+ * ofrece dónde guardar el secreto.
+ *
+ * @returns {Promise<'ok'|'fail'|'skip'>}
+ */
+async function checkLlmKeyStore() {
+  const store = new LlmKeyStore();
+  const inicial = store.estado();
+  if (!inicial || inicial.disponible !== true) return 'skip';
+
+  const clave = 'sk-prueba-smoke-0000';
+  const guardado = store.set(clave);
+  if (!guardado || guardado.ok !== true) return 'fail';
+
+  const leida = store.get();
+  const estado = store.estado();
+  const enClaro = require('node:fs')
+    .readFileSync(store.archivo)
+    .toString('utf8')
+    .includes(clave);
+
+  store.clear();
+  const borrada = store.get() === null;
+
+  const ok =
+    leida === clave &&
+    estado.configurada === true &&
+    estado.final === '\u2022\u2022\u2022\u20220000' &&
+    enClaro === false &&
+    borrada === true;
+  return ok ? 'ok' : 'fail';
 }
 
 /**
@@ -1108,6 +1199,20 @@ function setupSmokeCheck() {
       ['el canal de figuras valida el nombre', await checkFigureChannel()],
     ];
 
+    checks.push([
+      'la sección de Servicios externos carga el estado real',
+      (await checkExternalServices()) === 'ok',
+    ]);
+
+    const custodia = await checkLlmKeyStore();
+    if (custodia === 'skip') {
+      console.log(
+        '[smoke] OMITIDA  la custodia de la clave del LLM (el sistema no tiene almacén de secretos)',
+      );
+    } else {
+      checks.push(['la custodia de la clave del LLM', custodia === 'ok']);
+    }
+
     // El camino feliz de las figuras necesita el backend: si no está, la
     // comprobación se omite (y se dice) en vez de dar un falso negativo.
     const figura = await checkFigureRoundTrip();
@@ -1312,6 +1417,21 @@ function setupIpc() {
     }
   });
 
+  // --- Custodia de la clave del LLM ---
+  //
+  // El renderer NUNCA recibe la clave: solo el estado (si hay, y cómo
+  // termina). La clave se pega a la cabecera de la petición en este proceso.
+  const llmKeys = new LlmKeyStore();
+
+  ipcMain.handle('llm:key-status', async () => llmKeys.estado());
+
+  ipcMain.handle('llm:key-set', async (_event, payload) => {
+    const clave = payload && typeof payload.clave === 'string' ? payload.clave : '';
+    return llmKeys.set(clave);
+  });
+
+  ipcMain.handle('llm:key-clear', async () => llmKeys.clear());
+
   // Proxy HTTP al backend local — evita exponer el puerto al renderer
   ipcMain.handle('api:request', async (_event, payload) => {
     const method = (payload && payload.method) || 'GET';
@@ -1326,6 +1446,12 @@ function setupIpc() {
         'X-Pythomics-Token': API_TOKEN,
       },
     };
+    // La clave del proveedor solo viaja a las rutas que la necesitan, y solo
+    // si el backend es local: mandarla a un host remoto la expondría.
+    if (pideClaveLlm(apiPath) && esLoopback(BACKEND_URL)) {
+      const clave = llmKeys.get();
+      if (clave) init.headers['X-Pythomics-LLM-Key'] = clave;
+    }
     if (body !== undefined && body !== null) {
       init.body = typeof body === 'string' ? body : JSON.stringify(body);
     }

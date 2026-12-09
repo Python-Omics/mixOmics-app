@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { CloseIcon, PaletteIcon } from './icons';
+import { CloseIcon, ExternalLinkIcon, PaletteIcon } from './icons';
+import { ExternalServicesPanel } from './ExternalServicesPanel';
 import { ThemeSelector } from './ThemeSelector';
 import { useTheme } from '../lib/use-theme';
 import { LANG_LABELS, LANGS, useLang, useTranslate } from '../i18n';
@@ -19,6 +20,11 @@ const SECTIONS = [
     id: 'personalization',
     labelKey: 'settings.personalization',
     icon: PaletteIcon,
+  },
+  {
+    id: 'externalServices',
+    labelKey: 'settings.ext.section',
+    icon: ExternalLinkIcon,
   },
 ] as const satisfies ReadonlyArray<{
   id: string;
@@ -201,6 +207,18 @@ export function SettingsModal({ open, onClose }: Props) {
                     })}
                   </div>
                 </div>
+              </section>
+            )}
+
+            {active.id === 'externalServices' && (
+              <section aria-label={t('settings.ext.section')}>
+                <div className="flex items-center gap-2.5 mb-4">
+                  <ActiveIcon className="w-4 h-4 text-pharma-500 shrink-0" />
+                  <h3 className="text-sm font-semibold text-pharma-700">
+                    {t(active.labelKey)}
+                  </h3>
+                </div>
+                <ExternalServicesPanel />
               </section>
             )}
           </div>

@@ -1274,6 +1274,25 @@ class RagIndexResponse(BaseModel):
     index_dir: str = Field(..., description="Ruta donde se persistió el índice.")
 
 
+class RagEstadoResponse(BaseModel):
+    """El estado de la pieza de RAG (dependencias e índice vectorial)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    disponible: bool = Field(
+        ...,
+        description="Si la build trae las dependencias de RAG.",
+    )
+    indice: bool = Field(
+        ...,
+        description="Si el índice vectorial ya está construido.",
+    )
+    modelo_embeddings: str = Field(
+        ...,
+        description="El modelo de embeddings que se usaría.",
+    )
+
+
 class LLMProveedor(BaseModel):
     """Un proveedor de LLM que la app conoce."""
 

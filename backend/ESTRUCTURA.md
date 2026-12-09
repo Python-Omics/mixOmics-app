@@ -26,6 +26,12 @@ Electron (`window.pyxAPI` → `api:request` → `fetch` a `127.0.0.1:8501`).
 |`/v1/model_llm/`| POST | Alias de `/v1/rag/chat`: análisis preliminar asistido por LLM local a través de los biomarcadores. Responde `501` en builds sin RAG|
 |`/v1/rag/index`| POST | (Re)construye el índice RAG local desde `backend/knowledge/` y los resultados de jobs. Responde `501` en builds sin RAG|
 |`/v1/rag/chat`| POST | Pregunta/respuesta sobre interpretación con RAG + LLM local (Ollama en loopback). Responde `501` en builds sin RAG|
+|`/v1/artefactos/{job_id}/{name}.pdf`| GET | Endpoint para servir un artefacto del job (el reporte PDF)|
+|`/v1/llm/proveedores`| GET | Los proveedores de LLM que la app conoce (Ollama local, OpenRouter, OpenAI, Groq)|
+|`/v1/llm/modelos`| GET | Los modelos que ofrece un proveedor. Si el proveedor exige clave, la recibe por la cabecera `X-Pythomics-LLM-Key`; sin ella responde `401` (`E_LLM_KEY_MISSING`)|
+|`/v1/llm/config`| GET | La elección actual de proveedor y modelo (nunca incluye la clave)|
+|`/v1/llm/config`| POST | Guarda la elección de proveedor y modelo en `DATA_DIR/llm.json`. **Nunca guarda la clave**|
+|`/v1/rag/estado`| GET | El estado de la pieza de RAG: si la build trae las dependencias y si el índice vectorial ya está construido. Responde siempre, incluso sin el stack de RAG|
 |`/v1/datasets/`| POST | Endpoint para crear una receta de datos (bloques y variable de clase)|
 |`/v1/datasets/`| GET | Endpoint para listar las recetas guardadas|
 |`/v1/datasets/{dataset_id}/`| GET | Endpoint para obtener una receta de datos|

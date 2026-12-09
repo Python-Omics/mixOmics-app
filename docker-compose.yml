@@ -202,6 +202,11 @@ services:
       - type: volume
         source: frontend-node-modules
         target: /opt/pythomics/app/frontend/node_modules
+      # Los artefactos de Playwright van a memoria: si se escribieran en el
+      # bind mount, quedarían con dueño root y el host no podría borrarlos
+      # ni correr la suite en local.
+      - type: tmpfs
+        target: /opt/pythomics/app/frontend/test-results
     # Los E2E corren contra el mock del preload: no necesitan el backend.
     command: ["npx", "playwright", "test", "--project=chromium"]
 

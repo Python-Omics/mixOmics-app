@@ -411,13 +411,21 @@ export type Provenance = {
  * texto de la excepción puede traer rutas del contenedor y no es traducible,
  * así que el renderer lo cambia por la etiqueta humana.
  */
+/**
+ * El detalle de un aviso.
+ *
+ * `figure` es el nombre interno de la figura que no se pudo incluir;
+ * `motivo` es el código corto de por qué falló la narrativa del LLM.
+ */
+export type WarningDetail = { figure?: string; motivo?: string };
+
 export type FigureWarning = {
   /** Código canónico del aviso (`W_*`). */
   code: string;
   /** Clave de i18n que el renderer resuelve (`result.warnings.*`). */
   message_key: string;
-  /** Detalle estructurado: el nombre interno de la figura. */
-  detail?: { figure?: string };
+  /** Detalle estructurado del aviso. */
+  detail?: WarningDetail;
 };
 
 /**
@@ -433,8 +441,8 @@ export type JobWarning = {
   code: string;
   /** Clave de i18n que el renderer resuelve (`job.warnings.*`). */
   message_key: string;
-  /** Detalle estructurado: el nombre interno de la figura. */
-  detail?: { figure?: string };
+  /** Detalle estructurado del aviso. */
+  detail?: WarningDetail;
 };
 
 /**
@@ -564,7 +572,18 @@ export type RagChatRequest = {
  */
 export type RagChatResponse = {
   answer: string;
-  sources?: { source: string; score: number | null; excerpt: string }[];
+  sources?: RagSource[];
+};
+
+/**
+ * Un fragmento de la base de conocimiento que respalda una respuesta.
+ *
+ * `source` es el nombre del documento de donde salió; `excerpt` el trozo.
+ */
+export type RagSource = {
+  source: string;
+  score: number | null;
+  excerpt: string;
 };
 
 /**
@@ -794,6 +813,73 @@ export type ApiCallRecord = {
   content?: string;
 };
 
+/**
+ * Un proveedor de LLM que la app conoce.
+ *
+ * `es_local` distingue los que corren en la máquina (Ollama) de los que
+ * mandan datos afuera (OpenRouter, OpenAI, Groq).
+ */
+export interface LlmProveedor {
+  id: string;
+  nombre: string;
+  base_url: string;
+  requiere_clave: boolean;
+  es_local: boolean;
+  modelo_por_defecto: string;
+}
+
+/** Los proveedores que la app conoce. */
+export interface LlmProveedoresResponse {
+  proveedores: LlmProveedor[];
+}
+
+/**
+ * Los modelos que ofrece un proveedor.
+ *
+ * `alcanzable` distingue "no respondió" de "respondió y no tiene modelos".
+ */
+export interface LlmModelosResponse {
+  proveedor: string;
+  alcanzable: boolean;
+  modelos: string[];
+  detalle: string | null;
+}
+
+/** La elección del usuario: qué proveedor y qué modelo. */
+export interface LlmConfig {
+  proveedor: string;
+  modelo: string | null;
+  base_url: string | null;
+}
+
+/** El estado de la pieza de RAG: dependencias e índice vectorial. */
+export interface RagEstado {
+  disponible: boolean;
+  indice: boolean;
+  modelo_embeddings: string;
+}
+
+/**
+ * Estado de la clave del proveedor de LLM.
+ *
+ * La clave **nunca** viaja al renderer: el proceso main la tiene cifrada en
+ * el keyring del SO y solo informa si está configurada y cómo termina.
+ */
+export interface LlmKeyStatus {
+  /** Si el sistema operativo tiene un almacén de secretos utilizable. */
+  disponible: boolean;
+  /** Si hay una clave guardada. */
+  configurada: boolean;
+  /** Los últimos cuatro caracteres de la clave, o `null` si no hay. */
+  final: string | null;
+}
+
+/** Respuesta de un canal de la custodia de la clave. */
+export interface LlmKeyAction {
+  ok: boolean;
+  error?: string;
+}
+
 export interface PyxAPI {
   getBackendStatus(): Promise<BackendStatus>;
   restartBackend(): Promise<{ ok: boolean; error?: string }>;
@@ -835,6 +921,18 @@ export interface PyxAPI {
      * arma el proceso main es `/v1/files/{job_id}/{name}.png`.
      */
     getFigure(jobId: string, name: string): Promise<ApiResponse<FigurePayload>>;
+  };
+
+  /**
+   * Custodia de la clave del proveedor de LLM.
+   *
+   * `set` es el único canal por el que la clave entra al proceso main (y de
+   * ahí, cifrada, al keyring del SO). Ningún canal devuelve el texto plano.
+   */
+  llmKey: {
+    status(): Promise<LlmKeyStatus>;
+    set(clave: string): Promise<LlmKeyAction>;
+    clear(): Promise<LlmKeyAction>;
   };
 
   /**

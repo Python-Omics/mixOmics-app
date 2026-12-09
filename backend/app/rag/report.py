@@ -27,27 +27,36 @@ def _load_result(job_id: str) -> dict:
 
 
 def _build_narrative(job_id: str, language: str, proveedor=None) -> str:
+    # El formato se pide explícito: el modelo escribe markdown por su cuenta
+    # (encabezados, negritas) y, si no se le dice qué estructura seguir, la
+    # interpretación sale a veces cortada a mitad de un bloque.
     prompt = (
-        "Genera una interpretación ejecutiva del análisis: qué indica la varianza "
-        "explicada, qué sugieren los biomarcadores/loadings principales y qué "
-        "implican las correlaciones entre bloques. Señala limitaciones."
+        "Genera una interpretación ejecutiva del análisis en markdown. "
+        "Usá encabezados '###' para separar los bloques: varianza explicada, "
+        "biomarcadores y loadings principales, correlaciones entre bloques y "
+        "limitaciones. Marcá los términos clave con **negrita**. "
+        "Decí qué indica la varianza explicada, qué sugieren los "
+        "biomarcadores/loadings principales y qué implican las correlaciones "
+        "entre bloques, y señalá las limitaciones. "
+        "La interpretación va en español y es un borrador para el investigador: "
+        "no puede ser una conclusión biológica o clínica definitiva."
         if language.startswith("es")
-        else "Write an executive interpretation: explained variance, key biomarkers/"
-        "loadings, cross-block correlations, and limitations."
+        else "Write an executive interpretation of the analysis in markdown. "
+        "Use '###' headings to separate the blocks: explained variance, key "
+        "biomarkers and loadings, cross-block correlations, and limitations. "
+        "Mark key terms in **bold**. Explain what the explained variance "
+        "indicates, what the main biomarkers/loadings suggest, and what the "
+        "cross-block correlations imply, and state the limitations. "
+        "Write it in English as a draft for the researcher: it cannot be a "
+        "definitive biological or clinical conclusion."
     )
-    try:
-        out = answer_question(
-            prompt, job_id=job_id, language=language, top_k=6, proveedor=proveedor
-        )
-        return out.get("answer", "")
-    except Exception:
-        # Si el LLM no está disponible, el reporte se genera igualmente (sin narrativa).
-        return (
-            "(Narrativa LLM no disponible. Verifica que Ollama esté activo y que el "
-            "índice RAG esté construido.)"
-            if language.startswith("es")
-            else "(LLM narrative unavailable. Ensure Ollama is running and the RAG index is built.)"
-        )
+    # La excepción sube: quien llama decide qué hacer. Tragar el error acá
+    # convertía un fallo (por ejemplo, un modelo que no existe) en una frase
+    # dentro del PDF, sin que nadie supiera la causa.
+    out = answer_question(
+        prompt, job_id=job_id, language=language, top_k=6, proveedor=proveedor
+    )
+    return out.get("answer", "")
 
 
 def _figuras_del_job(job_id: str, resultado: dict) -> dict[str, Path]:

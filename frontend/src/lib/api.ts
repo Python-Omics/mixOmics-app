@@ -46,6 +46,12 @@ import type {
   Job,
   JobAccepted,
   KeepXValues,
+  LlmConfig,
+  LlmModelosResponse,
+  LlmProveedoresResponse,
+  RagEstado,
+  LlmKeyAction,
+  LlmKeyStatus,
   ModelRequest,
   PaletteSpec,
   RagChatRequest,
@@ -170,6 +176,74 @@ export function buildKeepXSelection(
 }
 
 export const api = {
+  /** Los proveedores de LLM que la app conoce. */
+  llmProveedores: async () =>
+    withApiError(
+      await window.pyxAPI.api.get<LlmProveedoresResponse>('/v1/llm/proveedores'),
+    ),
+
+  /**
+   * Los modelos de un proveedor.
+   *
+   * Si el proveedor exige clave, el proceso main la pega a la cabecera: el
+   * renderer nunca la ve.
+   */
+  llmModelos: async (proveedor: string) =>
+    withApiError(
+      await window.pyxAPI.api.get<LlmModelosResponse>(
+        `/v1/llm/modelos?proveedor=${encodeURIComponent(proveedor)}`,
+      ),
+    ),
+
+  /** La elección actual de proveedor y modelo. */
+  llmConfig: async () =>
+    withApiError(await window.pyxAPI.api.get<LlmConfig>('/v1/llm/config')),
+
+  /** Guarda la elección de proveedor y modelo (nunca la clave). */
+  llmConfigGuardar: async (proveedor: string, modelo: string | null) =>
+    withApiError(
+      await window.pyxAPI.api.post<LlmConfig>('/v1/llm/config', {
+        proveedor,
+        modelo,
+      }),
+    ),
+
+  /**
+   * Pregunta a la base de conocimiento (RAG).
+   *
+   * `jobId` es opcional: con él, la respuesta usa el resultado del análisis
+   * como contexto. La clave del proveedor la pone el proceso main; el
+   * renderer nunca la ve.
+   */
+  ragChat: async (question: string, jobId?: string) =>
+    withApiError(
+      await window.pyxAPI.api.post<RagChatResponse>('/v1/rag/chat', {
+        question,
+        ...(jobId ? { job_id: jobId } : {}),
+        language: 'es',
+        top_k: 6,
+      }),
+    ),
+
+  /** El estado de la pieza de RAG: dependencias e índice. */
+  ragEstado: async () =>
+    withApiError(await window.pyxAPI.api.get<RagEstado>('/v1/rag/estado')),
+
+  /**
+   * Estado de la clave del proveedor de LLM.
+   *
+   * El renderer nunca recibe la clave: solo si está configurada y cómo
+   * termina (RNF-S-1).
+   */
+  llmKeyStatus: async (): Promise<LlmKeyStatus> => window.pyxAPI.llmKey.status(),
+
+  /** Guarda la clave en el keyring del sistema operativo. */
+  llmKeySet: async (clave: string): Promise<LlmKeyAction> =>
+    window.pyxAPI.llmKey.set(clave),
+
+  /** Borra la clave del keyring del sistema operativo. */
+  llmKeyClear: async (): Promise<LlmKeyAction> => window.pyxAPI.llmKey.clear(),
+
   /** Healthcheck del backend local */
   health: async () =>
     withApiError(await window.pyxAPI.api.get<{ status: string }>('/v1/health')),

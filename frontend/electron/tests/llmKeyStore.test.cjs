@@ -1,0 +1,178 @@
+/**
+ * La custodia de la clave, con un cifrador falso (P4).
+ *
+ * El cifrado real es de Electron (el keyring del SO), pero **la lógica del
+ * almacén es nuestra**: qué se escribe, con qué permisos, qué se devuelve al
+ * renderer y qué se borra. Eso se prueba acá con un `safeStorage` simulado,
+ * inyectando el módulo `electron` en la caché de Node.
+ *
+ * Lo que NO se prueba acá (y sí el smoke, en la máquina del usuario) es que
+ * el keyring del sistema operativo esté disponible.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const Module = require('node:module');
+
+/**
+ * Carga el almacén con un `safeStorage` simulado.
+ *
+ * @param {{disponible?: boolean}} opciones
+ * @returns {{LlmKeyStore: any, cifrados: string[], directorio: string}}
+ */
+function cargarConCifradorFalso(opciones = {}) {
+  const disponible = opciones.disponible !== false;
+  const cifrados = [];
+  const directorio = fs.mkdtempSync(path.join(os.tmpdir(), 'llmkey-'));
+
+  // Se inyecta `electron` en la caché: `require` lo devuelve tal cual.
+  const electronStub = {
+    app: { getPath: () => directorio },
+    safeStorage: {
+      isEncryptionAvailable: () => disponible,
+      encryptString: (texto) => {
+        cifrados.push(texto);
+        // Un "cifrado" trivial: invierte los bytes. Es reversible y, a
+        // propósito, NO contiene el texto plano (si lo contuviera, el test
+        // de "el archivo no guarda la clave en claro" no probaría nada).
+        return Buffer.from([...Buffer.from(texto, 'utf8')].reverse());
+      },
+      decryptString: (buffer) =>
+        Buffer.from([...buffer].reverse()).toString('utf8'),
+    },
+  };
+
+  const rutaElectron = require.resolve('electron');
+  const original = require.cache[rutaElectron];
+  require.cache[rutaElectron] = {
+    id: rutaElectron,
+    filename: rutaElectron,
+    loaded: true,
+    exports: electronStub,
+  };
+
+  // Se recarga el módulo para que capture el stub.
+  delete require.cache[require.resolve('../llmKey.cjs')];
+  const { LlmKeyStore } = require('../llmKey.cjs');
+
+  return {
+    LlmKeyStore,
+    cifrados,
+    directorio,
+    restaurar() {
+      if (original) require.cache[rutaElectron] = original;
+      else delete require.cache[rutaElectron];
+      delete require.cache[require.resolve('../llmKey.cjs')];
+    },
+  };
+}
+
+test('la clave guardada no queda en claro en el archivo', () => {
+  const { LlmKeyStore, cifrados, directorio, restaurar } = cargarConCifradorFalso();
+  try {
+    const store = new LlmKeyStore(directorio);
+    const resultado = store.set('sk-secreta-1234');
+
+    assert.equal(resultado.ok, true);
+    assert.equal(cifrados.length, 1);
+
+    const contenido = fs.readFileSync(store.archivo, 'utf8');
+    assert.equal(contenido.includes('sk-secreta-1234'), false);
+  } finally {
+    restaurar();
+  }
+});
+
+test('el archivo cifrado se guarda con permisos 0600', () => {
+  const { LlmKeyStore, directorio, restaurar } = cargarConCifradorFalso();
+  try {
+    const store = new LlmKeyStore(directorio);
+    store.set('sk-secreta-1234');
+
+    const modo = fs.statSync(store.archivo).mode & 0o777;
+    assert.equal(modo, 0o600);
+  } finally {
+    restaurar();
+  }
+});
+
+test('la clave vuelve intacta al leerla', () => {
+  const { LlmKeyStore, directorio, restaurar } = cargarConCifradorFalso();
+  try {
+    const store = new LlmKeyStore(directorio);
+    store.set('sk-secreta-1234');
+
+    assert.equal(store.get(), 'sk-secreta-1234');
+  } finally {
+    restaurar();
+  }
+});
+
+test('el estado no devuelve la clave, solo si hay y cómo termina', () => {
+  const { LlmKeyStore, directorio, restaurar } = cargarConCifradorFalso();
+  try {
+    const store = new LlmKeyStore(directorio);
+
+    const vacio = store.estado();
+    assert.deepEqual(vacio, { disponible: true, configurada: false, final: null });
+
+    store.set('sk-secreta-1234');
+    const lleno = store.estado();
+    assert.equal(lleno.configurada, true);
+    assert.equal(lleno.final, '••••1234');
+    assert.equal(JSON.stringify(lleno).includes('secreta'), false);
+  } finally {
+    restaurar();
+  }
+});
+
+test('borrar deja el almacén vacío', () => {
+  const { LlmKeyStore, directorio, restaurar } = cargarConCifradorFalso();
+  try {
+    const store = new LlmKeyStore(directorio);
+    store.set('sk-secreta-1234');
+    assert.equal(store.get(), 'sk-secreta-1234');
+
+    const borrado = store.clear();
+    assert.equal(borrado.ok, true);
+    assert.equal(store.get(), null);
+    assert.equal(fs.existsSync(store.archivo), false);
+  } finally {
+    restaurar();
+  }
+});
+
+test('sin almacén del sistema no se guarda nada', () => {
+  const { LlmKeyStore, cifrados, directorio, restaurar } = cargarConCifradorFalso({
+    disponible: false,
+  });
+  try {
+    const store = new LlmKeyStore(directorio);
+
+    const resultado = store.set('sk-secreta-1234');
+    assert.equal(resultado.ok, false);
+    assert.match(resultado.error, /almacén de secretos/);
+    assert.equal(cifrados.length, 0);
+    assert.equal(fs.existsSync(store.archivo), false);
+    assert.equal(store.get(), null);
+  } finally {
+    restaurar();
+  }
+});
+
+test('una clave vacía se rechaza', () => {
+  const { LlmKeyStore, cifrados, directorio, restaurar } = cargarConCifradorFalso();
+  try {
+    const store = new LlmKeyStore(directorio);
+
+    assert.equal(store.set('').ok, false);
+    assert.equal(store.set('   ').ok, false);
+    assert.equal(store.set(null).ok, false);
+    assert.equal(cifrados.length, 0);
+  } finally {
+    restaurar();
+  }
+});

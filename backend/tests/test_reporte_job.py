@@ -893,3 +893,85 @@ def test_el_contrato_compartido_declara_el_reporte_y_los_artefactos() -> None:
     campos_job = {campo["path"] for campo in respuestas["job"]["fields"]}
     assert "warnings" in campos_job
     assert "warnings[].code" in campos_job
+
+
+def test_si_la_narrativa_falla_el_job_termina_con_un_aviso(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Un fallo del LLM no rompe el reporte: deja un aviso con el motivo.
+
+    El caso real: el modelo configurado no existe en el proveedor. Antes el
+    error se tragaba y el PDF llevaba una frase con la explicación, sin que
+    nadie supiera la causa; ahora el job termina y el aviso la dice.
+    """
+    from app import worker as worker_modulo
+    from app.worker import run_report_job
+
+    def _falla(*args: Any, **kwargs: Any) -> str:
+        raise RuntimeError("Error code: 404 - model 'llama3.1:8b' not found")
+
+    monkeypatch.setattr(worker_modulo, "_narrativa_del_llm", _falla)
+
+    analisis = tmp_path / "jobs" / "job_analisis"
+    analisis.mkdir(parents=True)
+    (analisis / "result.json").write_text(json.dumps(_resultado()), encoding="utf-8")
+
+    spec = _spec_del_reporte(tmp_path, "job_analisis", include_llm_narrative=True)
+    run_report_job(spec)
+
+    meta = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
+    narrativa = [
+        a
+        for a in meta["warnings"]
+        if a["code"] == "W_REPORT_NARRATIVE_UNAVAILABLE"
+    ]
+    assert len(narrativa) == 1, meta["warnings"]
+    assert narrativa[0]["message_key"] == "job.warnings.reportNarrativeUnavailable"
+    assert narrativa[0]["detail"]["motivo"] == "modelo_inexistente"
+    # El PDF sale igual, con la interpretación determinista.
+    assert (analisis / "reporte.pdf").is_file()
+
+
+def test_el_motivo_de_la_narrativa_se_clasifica() -> None:
+    """Cada fallo se traduce a un motivo corto y traducible."""
+    from app.worker import _motivo_de_narrativa
+
+    assert _motivo_de_narrativa(RuntimeError("404 - model 'x' not found")) == (
+        "modelo_inexistente"
+    )
+    assert _motivo_de_narrativa(RuntimeError("401 Unauthorized")) == "clave_invalida"
+    assert _motivo_de_narrativa(RuntimeError("Connection refused")) == (
+        "proveedor_inalcanzable"
+    )
+    assert _motivo_de_narrativa(RuntimeError("Request timed out")) == "tiempo_agotado"
+    assert _motivo_de_narrativa(RuntimeError("algo raro")) == "error_desconocido"
+
+
+def test_si_la_narrativa_se_corta_deja_un_aviso(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """El modelo que se topa con el tope de tokens deja la narrativa a medias.
+
+    Se avisa porque el PDF no lo dice: el lector ve un texto que termina en
+    mitad y no sabe por qué.
+    """
+    from app import worker as worker_modulo
+    from app.worker import run_report_job
+
+    monkeypatch.setattr(
+        worker_modulo, "_narrativa_del_llm", lambda *a, **k: ("texto a medias", "length")
+    )
+
+    analisis = tmp_path / "jobs" / "job_analisis"
+    analisis.mkdir(parents=True)
+    (analisis / "result.json").write_text(json.dumps(_resultado()), encoding="utf-8")
+
+    spec = _spec_del_reporte(tmp_path, "job_analisis", include_llm_narrative=True)
+    run_report_job(spec)
+
+    meta = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
+    truncados = [
+        a for a in meta["warnings"] if a["code"] == "W_REPORT_NARRATIVE_TRUNCATED"
+    ]
+    assert len(truncados) == 1, meta["warnings"]
+    assert truncados[0]["message_key"] == "job.warnings.reportNarrativeTruncated"

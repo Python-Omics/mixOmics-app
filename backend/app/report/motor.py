@@ -16,6 +16,7 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import cm
 from reportlab.lib.utils import ImageReader
+from app.report import texto as texto_modulo
 from reportlab.platypus import (
     BaseDocTemplate,
     Frame,
@@ -742,6 +743,29 @@ def _texto_deterministico(resultado: dict, idioma: str) -> list[str]:
     return partes
 
 
+def _bloques_markdown(narrativa: str, est: dict) -> list:
+    """Pinta el markdown del LLM con las primitivas de reportlab.
+
+    El LLM escribe markdown (encabezados, negritas, viñetas): sin convertirlo
+    el PDF sale con los asteriscos a la vista.
+    """
+    story: list = []
+    for tipo, contenido, nivel in texto_modulo.bloques(narrativa):
+        if tipo == texto_modulo.REGLA:
+            story.append(HRFlowable(width="100%", thickness=0.5, color=COLOR_LINEA))
+            continue
+        if tipo == texto_modulo.TITULO:
+            estilo = est["subtitulo"] if nivel <= 3 else est["subtitulo2"]
+            story.append(Paragraph(contenido, estilo))
+            continue
+        if tipo == texto_modulo.VINETA:
+            story.append(Paragraph(contenido, est["vineta"], bulletText="•"))
+            continue
+        if contenido:
+            story.append(Paragraph(contenido, est["cuerpo"]))
+    return story
+
+
 def _interpretacion(
     resultado: dict,
     idioma: str,
@@ -750,9 +774,11 @@ def _interpretacion(
 ) -> list:
     story = _seccion("seccion_interpretacion", idioma, est)
     if narrativa:
-        for parrafo in str(narrativa).split("\n"):
-            if parrafo.strip():
-                story.append(Paragraph(_escapar(parrafo.strip()), est["cuerpo"]))
+        # El descargo va antes de la narrativa: es la advertencia de que lo
+        # que sigue lo escribió un modelo (RB-12). Sale de la app, no del
+        # LLM: no depende de que el modelo lo cumpla.
+        story.append(Paragraph(etiqueta("descargo_llm", idioma), est["descargo"]))
+        story.extend(_bloques_markdown(narrativa, est))
         return story
     for texto in _texto_deterministico(resultado, idioma):
         story.append(Paragraph(_escapar(texto), est["cuerpo"]))

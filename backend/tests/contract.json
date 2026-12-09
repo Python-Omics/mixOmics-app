@@ -856,6 +856,56 @@
           "nullable": true
         }
       ]
+    },
+    "ragEstado": {
+      "descripcion": "El estado de la pieza de RAG: dependencias e indice vectorial.",
+      "match": [
+        {
+          "method": "GET",
+          "path": "/v1/rag/estado"
+        }
+      ],
+      "fields": [
+        {
+          "path": "disponible",
+          "kind": "boolean"
+        },
+        {
+          "path": "indice",
+          "kind": "boolean"
+        },
+        {
+          "path": "modelo_embeddings",
+          "kind": "string"
+        }
+      ]
+    },
+    "ragChat": {
+      "descripcion": "La respuesta del chat con la base de conocimiento, con sus fuentes.",
+      "match": [
+        {
+          "method": "POST",
+          "path": "/v1/rag/chat"
+        }
+      ],
+      "fields": [
+        {
+          "path": "answer",
+          "kind": "string"
+        },
+        {
+          "path": "sources",
+          "kind": "array"
+        },
+        {
+          "path": "sources[].source",
+          "kind": "string"
+        },
+        {
+          "path": "sources[].excerpt",
+          "kind": "string"
+        }
+      ]
     }
   }
 }

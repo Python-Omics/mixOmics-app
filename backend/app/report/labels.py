@@ -28,6 +28,25 @@ ETIQUETAS: dict[str, dict[str, str]] = {
     "seccion_resumen": {"es": "Resumen del pipeline", "en": "Pipeline summary"},
     "seccion_biomarcadores": {"es": "Biomarcadores", "en": "Biomarkers"},
     "seccion_interpretacion": {"es": "Interpretación", "en": "Interpretation"},
+    # El descargo del LLM (RB-12): el análisis con IA no es un resultado
+    # biológico ni clínico. Sale de la app, no del modelo: no depende de que
+    # el LLM lo cumpla.
+    "descargo_llm": {
+        "es": (
+            "La totalidad del análisis presentado a continuación es generado "
+            "automáticamente mediante Inteligencia Artificial (LLM). Su propósito "
+            "es ofrecer un análisis estrictamente exploratorio y orientativo "
+            "preliminar. Por lo tanto, no debe, bajo ninguna circunstancia, "
+            "considerarse como una conclusión biológica o clínica definitiva."
+        ),
+        "en": (
+            "The entirety of the analysis presented below is generated "
+            "automatically by Artificial Intelligence (LLM). Its purpose is to "
+            "offer a strictly exploratory and preliminary orientative analysis. "
+            "Therefore, under no circumstances should it be considered a "
+            "definitive biological or clinical conclusion."
+        ),
+    },
     "seccion_trazabilidad": {"es": "Trazabilidad", "en": "Traceability"},
     # --- Resumen del pipeline ---
     "rotulo_bloques": {"es": "Bloques", "en": "Blocks"},

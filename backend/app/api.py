@@ -35,7 +35,8 @@ from app.datasets import DatasetStore
 from app.errors import ErrorCode, PythomicsError
 from app.ingest import SUPPORTED_EXTENSIONS, parse_block, read_column_values
 from app.jobs import JobManager, JobPaths
-from app.paths import resolve_data_dir, resolve_datasets_dir, resolve_jobs_dir
+from app.paths import resolve_data_dir, resolve_datasets_dir, resolve_jobs_dir, resolve_rag_index_dir
+
 
 #: Dependencias que la imagen puede excluir a propósito (build con PYTHOMICS_RAG=0).
 _DEPS_RAG_OPCIONALES = frozenset({"llama_index", "sentence_transformers", "reportlab"})
@@ -72,6 +73,7 @@ from app.schemas import (
     LLMConfig,
     LLMConfigRequest,
     LLMModelosResponse,
+    RagEstadoResponse,
     LLMProveedoresResponse,
     RagChatResponse,
     RagIndexRequest,
@@ -1017,11 +1019,18 @@ def construir_indice_rag(
     response_model=RagChatResponse,
     status_code=status.HTTP_200_OK,
 )
-def chat_rag(request: Request, payload: RagChatRequest) -> RagChatResponse:
+def chat_rag(
+    request: Request,
+    payload: RagChatRequest,
+    x_pythomics_llm_key: str | None = Header(default=None, alias=LLM_KEY_HEADER),
+) -> RagChatResponse:
     """Responde preguntas sobre interpretación usando RAG + LLM local.
 
     Si se indica ``job_id``, se valida que el job esté completado y se añade su
     resultado agregado como contexto. No se envían matrices crudas al LLM.
+
+    La clave del proveedor llega por cabecera y se usa solo para esta
+    consulta: no se guarda en disco ni en la configuración.
     """
     _requerir_rag("/v1/rag/chat")
     if payload.job_id:
@@ -1034,11 +1043,18 @@ def chat_rag(request: Request, payload: RagChatRequest) -> RagChatResponse:
             )
 
     try:
+        # El proveedor y el modelo los elige el usuario: el chat tiene que
+        # hablar con el mismo cliente que el reporte, no con el global.
+        from app.llm.cliente import cliente_configurado
+
+        cliente = cliente_configurado(api_key=x_pythomics_llm_key or None)
         out = _rag.answer_question(
             payload.question,
             job_id=payload.job_id,
             language=payload.language,
             top_k=payload.top_k,
+            proveedor=cliente,
+            api_key=x_pythomics_llm_key or None,
         )
     except Exception as exc:
         # Causas típicas: Ollama apagado, modelo no descargado o índice ausente.
@@ -1058,13 +1074,17 @@ def chat_rag(request: Request, payload: RagChatRequest) -> RagChatResponse:
     response_model=JobAccepted,
     status_code=status.HTTP_202_ACCEPTED,
 )
-def crear_reporte(request: Request, payload: ReportRequest) -> JobAccepted:
+def crear_reporte(
+    request: Request,
+    payload: ReportRequest,
+    x_pythomics_llm_key: str | None = Header(default=None, alias=LLM_KEY_HEADER),
+) -> JobAccepted:
     """Encola el reporte PDF de un job de análisis ya terminado.
 
-    El reporte es un **job**: se genera en el proceso hijo, en la misma cola
-    que los análisis. El PDF es uno por análisis (``reporte.pdf`` en el
-    directorio del job de análisis), así que regenerarlo reescribe el mismo
-    archivo.
+    El reporte es un **job**: se genera en el proceso hijo, en su propia cola
+    (para no bloquear los análisis mientras consulta al LLM). El PDF es uno
+    por análisis (``reporte.pdf`` en el directorio del job de análisis), así
+    que regenerarlo reescribe el mismo archivo.
 
     La parte determinista no necesita el stack RAG: solo la narrativa del
     LLM lo pide, y si se pide sin stack, el error es el del LLM no
@@ -1093,6 +1113,7 @@ def crear_reporte(request: Request, payload: ReportRequest) -> JobAccepted:
         language=payload.language,
         include_llm_narrative=payload.include_llm_narrative,
         dataset_name=nombre,
+        llm_key=x_pythomics_llm_key or None,
     )
     return JobAccepted(job_id=job_id)
 
@@ -1180,15 +1201,21 @@ async def ejecutar_modelo(
     status_code=status.HTTP_200_OK,
 )
 def ejecutar_modelo_llm(
-    request: Request, payload: RagChatRequest
+    request: Request,
+    payload: RagChatRequest,
+    x_pythomics_llm_key: str | None = Header(default=None, alias=LLM_KEY_HEADER),
 ) -> RagChatResponse:
     """Alias de compatibilidad: análisis preliminar asistido por LLM local.
 
     Ejecuta el mismo flujo RAG que ``/v1/rag/chat``. Se mantiene la ruta para
     no romper clientes que ya la tenían prevista, pero sin servicios externos.
+
+    La cabecera de la clave se declara y se pasa: al llamar a ``chat_rag``
+    como función de Python, el valor por defecto de FastAPI (``Header(None)``)
+    llegaría como un objeto y no como una cadena.
     """
     _requerir_rag("/v1/model_llm/")
-    return chat_rag(request, payload)
+    return chat_rag(request, payload, x_pythomics_llm_key)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1202,6 +1229,28 @@ def ejecutar_modelo_llm(
 # Estas rutas no mandan datos del análisis a ningún lado: solo le preguntan al
 # proveedor qué modelos tiene (RB-9).
 # ─────────────────────────────────────────────────────────────────────────────
+
+
+@app.get(
+    "/v1/rag/estado",
+    response_model=RagEstadoResponse,
+    status_code=status.HTTP_200_OK,
+)
+def estado_rag() -> RagEstadoResponse:
+    """El estado de la pieza de RAG: dependencias e índice vectorial.
+
+    Responde **siempre**, también en una build sin el stack de RAG: la UI
+    necesita poder decir "aquí falta algo" sin que la consulta falle.
+    """
+    indice = resolve_rag_index_dir() / "docstore.json"
+    return RagEstadoResponse(
+        disponible=_rag is not None,
+        indice=indice.is_file(),
+        modelo_embeddings=os.environ.get(
+            "PYTHOMICS_EMBED_MODEL",
+            "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+        ),
+    )
 
 
 @app.get(

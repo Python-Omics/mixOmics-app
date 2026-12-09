@@ -2402,11 +2402,31 @@ def run_report_job(spec: ReportJobSpec) -> None:
 
     narrativa = None
     if spec.include_llm_narrative:
-        narrativa = _narrativa_del_llm(
-            spec.analysis_job_id,
-            spec.language,
-            api_key=os.environ.get("PYTHOMICS_LLM_KEY") or None,
-        )
+        try:
+            narrativa, finish_reason = _narrativa_del_llm(
+                spec.analysis_job_id,
+                spec.language,
+                api_key=os.environ.get("PYTHOMICS_LLM_KEY") or None,
+            )
+            if finish_reason == "length":
+                # El modelo se topó con el tope de tokens: la respuesta quedó
+                # a mitad. Se avisa, porque el PDF no lo dice.
+                avisos.append(_aviso_de_truncamiento())
+        except Exception as exc:
+            # "No hay stack RAG" y "el LLM falló" son cosas distintas: la
+            # primera significa que la narrativa era imposible (y la API
+            # rechaza ese pedido antes de encolar); la segunda es un fallo de
+            # ejecución, del que el reporte tiene que salir igual.
+            if (
+                isinstance(exc, PythomicsError)
+                and exc.code == ErrorCode.E_RAG_LLM_UNAVAILABLE
+            ):
+                raise
+            # La narrativa es opcional: el PDF sale igual, con la
+            # interpretación determinista. Pero el motivo tiene que quedar a
+            # la vista: sin esto, el job terminaba "bien" y el usuario solo
+            # veía un texto dentro del PDF sin saber por qué.
+            avisos.append(_aviso_de_narrativa(exc))
 
     _write_progress(progress_path, "figures")
     meta = generar_reporte(
@@ -2461,8 +2481,50 @@ def _avisos_de_figuras(resultado: dict, directorio: Path) -> list[FigureWarning]
     return avisos
 
 
-def _narrativa_del_llm(job_id: str, idioma: str, api_key: str | None = None) -> str:
-    """La narrativa interpretativa del LLM, si el stack RAG está disponible.
+def _motivo_de_narrativa(exc: Exception) -> str:
+    """Clasifica por qué no se pudo generar la narrativa.
+
+    El motivo va al aviso del job: es corto y traducible. El texto crudo de
+    la excepción se queda en el log del worker (puede traer rutas internas).
+    """
+    texto = str(exc).lower()
+    if "not found" in texto and "model" in texto:
+        return "modelo_inexistente"
+    if "api key" in texto or "unauthorized" in texto or "401" in texto:
+        return "clave_invalida"
+    if "connection" in texto or "connect" in texto or "refused" in texto:
+        return "proveedor_inalcanzable"
+    if "timeout" in texto or "timed out" in texto:
+        return "tiempo_agotado"
+    return "error_desconocido"
+
+
+def _aviso_de_narrativa(exc: Exception) -> FigureWarning:
+    """El aviso que deja constancia de que la narrativa no se pudo generar."""
+    return FigureWarning(
+        code=WarningCode.W_REPORT_NARRATIVE_UNAVAILABLE.value,
+        message_key=derive_warning_message_key(
+            WarningCode.W_REPORT_NARRATIVE_UNAVAILABLE
+        ),
+        detail={"motivo": _motivo_de_narrativa(exc)},
+    )
+
+
+def _aviso_de_truncamiento() -> FigureWarning:
+    """El aviso que deja constancia de que la narrativa quedó a medias."""
+    return FigureWarning(
+        code=WarningCode.W_REPORT_NARRATIVE_TRUNCATED.value,
+        message_key=derive_warning_message_key(
+            WarningCode.W_REPORT_NARRATIVE_TRUNCATED
+        ),
+        detail={},
+    )
+
+
+def _narrativa_del_llm(
+    job_id: str, idioma: str, api_key: str | None = None
+) -> tuple[str, str | None]:
+    """La narrativa interpretativa del LLM y por qué terminó la respuesta.
 
     El prompt vive en ``app.rag.report``: se reutiliza en vez de duplicarlo.
     El proveedor lo elige el usuario y vive en el archivo de configuración del
@@ -2477,32 +2539,19 @@ def _narrativa_del_llm(job_id: str, idioma: str, api_key: str | None = None) -> 
         ) from exc
 
     cliente = _cliente_del_llm_configurado(api_key)
-    return _build_narrative(job_id, idioma, proveedor=cliente)
+    narrativa = _build_narrative(job_id, idioma, proveedor=cliente)
+    return narrativa, getattr(cliente, "ultimo_finish_reason", None)
 
 
 def _cliente_del_llm_configurado(api_key: str | None = None):
-    """El cliente del proveedor configurado, o None para usar el de por defecto."""
-    try:
-        from app.llm.config import leer_configuracion, resolver_proveedor
-        from app.llm.proveedores import construir_llm
-        from app.rag.config import get_settings
-    except ModuleNotFoundError:
-        return None
+    """El cliente del proveedor configurado, o None para usar el de por defecto.
 
-    configuracion = leer_configuracion()
-    proveedor = resolver_proveedor(configuracion, api_key=api_key)
-    if proveedor is None:
-        return None
+    Vive en `app.llm.cliente`: el chat lo usa igual que el reporte, para que
+    los dos caminos hablen con el proveedor que el usuario eligió.
+    """
+    from app.llm.cliente import cliente_configurado
 
-    cfg = get_settings()
-    return construir_llm(
-        proveedor,
-        modelo=configuracion.modelo,
-        api_key=api_key,
-        timeout=cfg.request_timeout,
-        max_tokens=cfg.max_tokens,
-        temperatura=cfg.temperature,
-    )
+    return cliente_configurado(api_key)
 
 
 def main(argv: list[str] | None = None) -> int:
