@@ -27,6 +27,55 @@ def _load_job_context(job_id: str) -> str | None:
     return _summarize_job_result(job_id, result)
 
 
+def _filtros_de_recuperacion(job_id: str | None) -> Any:
+    """Qué documentos puede recuperar la pregunta.
+
+    El índice tiene dos cosas: el **conocimiento curado** de mixOmics y los
+    resultados de **todos** los jobs. Sin filtro, una pregunta sobre un
+    análisis recupera resultados de **otros** análisis (son parecidos) y el
+    modelo los mezcla con el contexto del job: la respuesta termina
+    hablando de otro modelo.
+
+    Con el filtro, la recuperación se acota al conocimiento curado y, si la
+    pregunta viene con un job, a ese job. Los metadatos ya están:
+    ``source_kind`` vale ``"knowledge"`` o ``"job_result"``, y los documentos
+    de un job traen su ``job_id``.
+    """
+    from llama_index.core.vector_stores import (
+        FilterOperator,
+        MetadataFilter,
+        MetadataFilters,
+    )
+
+    if job_id:
+        # OR: el conocimiento curado **o** el job en curso.
+        return MetadataFilters(
+            filters=[
+                MetadataFilter(
+                    key="source_kind",
+                    value="knowledge",
+                    operator=FilterOperator.EQ,
+                ),
+                MetadataFilter(
+                    key="job_id",
+                    value=job_id,
+                    operator=FilterOperator.EQ,
+                ),
+            ],
+            condition="or",
+        )
+
+    return MetadataFilters(
+        filters=[
+            MetadataFilter(
+                key="source_kind",
+                value="knowledge",
+                operator=FilterOperator.EQ,
+            )
+        ]
+    )
+
+
 def answer_question(
     question: str,
     *,
@@ -59,6 +108,7 @@ def answer_question(
     argumentos = {
         "similarity_top_k": k,
         "system_prompt": system,
+        "filters": _filtros_de_recuperacion(job_id),
     }
     if proveedor is not None:
         argumentos["llm"] = proveedor

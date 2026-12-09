@@ -3001,22 +3001,24 @@ test.describe('Configurar y ejecutar contra el contrato real', () => {
     expect(await consultas()).toBe(antes);
   });
 
-  test('el selector de modelos solo ofrece PCA y DIABLO', async ({ page }) => {
+  test('el selector de modelos ofrece PCA, DIABLO y sPLS-DA', async ({ page }) => {
     await gotoConfigure(page);
     await waitForDataset(page);
 
     const opciones = page
       .getByRole('radiogroup', { name: es['model.typeLabel'] })
       .getByRole('radio');
-    await expect(opciones).toHaveCount(2);
+    await expect(opciones).toHaveCount(3);
     await expect(opciones.nth(0)).toHaveAttribute('value', 'PCA');
     await expect(opciones.nth(1)).toHaveAttribute('value', 'DIABLO');
-    // El sPLS-DA está diferido (S6): no se ofrece.
-    await expect(page.getByRole('radio', { name: 'sPLS-DA' })).toHaveCount(0);
-    await expect(page.getByRole('radio', { name: 'PLS-DA' })).toHaveCount(0);
+    await expect(opciones.nth(2)).toHaveAttribute('value', 'sPLS-DA');
+    // El PLS-DA (sin dispersión) no lo implementa nadie: no se ofrece.
+    await expect(
+      page.getByRole('radio', { name: 'PLS-DA', exact: true }),
+    ).toHaveCount(0);
   });
 
-  test('un dataset de ejemplo que sugiere sPLS-DA queda en PCA', async ({
+  test('un dataset de ejemplo que sugiere sPLS-DA deja el selector en sPLS-DA', async ({
     page,
   }) => {
     await gotoPipeline(page);
@@ -3046,14 +3048,14 @@ test.describe('Configurar y ejecutar contra el contrato real', () => {
     await page.getByRole('button', { name: es['load.next'] }).click();
     await expect(page.getByText(es['topbar.step.configure'])).toBeVisible();
 
-    // El catálogo sugiere sPLS-DA para este dataset, pero el contrato del
-    // backend no lo acepta (S6): el selector queda en PCA.
+    // El catálogo sugiere sPLS-DA para este dataset y el contrato del
+    // backend lo acepta: el selector queda en sPLS-DA.
     const opciones = page
       .getByRole('radiogroup', { name: es['model.typeLabel'] })
       .getByRole('radio');
-    await expect(opciones).toHaveCount(2);
-    await expect(opciones.nth(0)).toBeChecked();
-    await expect(opciones.nth(1)).not.toBeChecked();
+    await expect(opciones).toHaveCount(3);
+    await expect(opciones.nth(2)).toBeChecked();
+    await expect(opciones.nth(0)).not.toBeChecked();
   });
 
   test('la pantalla Configurar se muestra traducida en inglés', async ({ page }) => {

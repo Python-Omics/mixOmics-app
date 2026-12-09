@@ -411,8 +411,10 @@ def test_no_aparece_el_repr_crudo_de_las_listas(tmp_path: Path) -> None:
     generar_reporte(resultado=_resultado(), destino=destino, idioma="es")
     texto = _texto(destino)
 
-    assert "PC1 42,0 %" in texto
-    assert "PC2 18,8 %" in texto
+    # El resultado base es un DIABLO: sus componentes no son "PC" (esa
+    # nomenclatura es del PCA).
+    assert "Comp1 42,0 %" in texto
+    assert "Comp2 18,8 %" in texto
     assert "[0.42" not in texto
     assert "[0.42, 0.18773221]" not in texto
     assert "['" not in texto
@@ -1132,3 +1134,37 @@ def test_sin_narrativa_no_hay_descargo_del_llm(tmp_path: Path) -> None:
     generar_reporte(resultado=_resultado(), destino=destino, idioma="es")
 
     assert "Inteligencia Artificial" not in _texto(destino)
+
+
+def test_la_varianza_explicada_se_rotula_segun_el_modelo(tmp_path: Path) -> None:
+    """"PC1" es la nomenclatura del PCA; los demás modelos dicen "Comp1".
+
+    En un sPLS-DA decir "PC1" sería incorrecto: no son componentes
+    principales.
+    """
+    destino = tmp_path / "reporte.pdf"
+    generar_reporte(
+        resultado=_resultado(
+            model_type="sPLS-DA",
+            explained_variance_ratio=[0.058, 0.056],
+        ),
+        destino=destino,
+        idioma="es",
+    )
+    texto = _texto(destino)
+
+    assert "Comp1" in texto
+    assert "PC1" not in texto
+
+    destino_pca = tmp_path / "reporte_pca.pdf"
+    generar_reporte(
+        resultado=_resultado(
+            model_type="PCA",
+            explained_variance_ratio=[0.58, 0.26],
+        ),
+        destino=destino_pca,
+        idioma="es",
+    )
+    texto_pca = _texto(destino_pca)
+
+    assert "PC1" in texto_pca

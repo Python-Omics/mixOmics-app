@@ -130,6 +130,10 @@ ETIQUETAS: dict[str, dict[str, str]] = {
         "en": "Loading plot",
     },
     "figura_circos": {"es": "Círculo de correlaciones", "en": "Correlation circle"},
+    "figura_variables": {
+        "es": "Círculo de correlaciones (variables)",
+        "en": "Correlation circle (variables)",
+    },
     "figura_heatmap": {
         "es": "CIM (mapa de calor clusterizado)",
         "en": "CIM (clustered heatmap)",

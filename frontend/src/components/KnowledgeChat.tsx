@@ -38,6 +38,16 @@ export function KnowledgeChat({ jobId }: Props) {
   const [pregunta, setPregunta] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const finRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  // El textarea crece con lo que se escribe, hasta un tope: más allá
+  // scrollea él, y el alto de la tarjeta queda estable.
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+  }, [pregunta]);
 
   useEffect(() => {
     let vivo = true;
@@ -112,7 +122,9 @@ export function KnowledgeChat({ jobId }: Props) {
         <p className="text-sm text-slate-500">{t('results.chatEmpty')}</p>
       )}
 
-      <ul className="space-y-4">
+      {/* La conversación no crece con cada pregunta: ocupa un alto fijo y
+          scrollea adentro (si no, la página se alarga endlessly). */}
+      <ul className="space-y-4 max-h-80 overflow-y-auto pr-1">
         {turnos.map((turno, indice) => (
           <li key={indice} className="space-y-2">
             <p className="text-sm font-medium text-pharma-700">
@@ -174,27 +186,35 @@ export function KnowledgeChat({ jobId }: Props) {
         ))}
       </ul>
 
-      <div className="flex flex-wrap items-center gap-2 pt-1">
-        <input
-          type="text"
+      {/* El input ocupa el ancho y crece hacia abajo (hasta un tope); el
+          botón va debajo, no al costado. */}
+      <div className="pt-1 space-y-2">
+        <textarea
+          ref={inputRef}
           value={pregunta}
           onChange={(e) => setPregunta(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') void preguntar();
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              void preguntar();
+            }
           }}
+          rows={1}
           placeholder={t('results.chatPlaceholder')}
           aria-label={t('results.chatPlaceholder')}
           disabled={ocupado}
-          className="flex-1 min-w-[14rem] rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-pharma-500 focus:outline-none disabled:bg-slate-50"
+          className="w-full resize-none rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-pharma-500 focus:outline-none disabled:bg-slate-50"
         />
-        <button
-          type="button"
-          onClick={() => void preguntar()}
-          disabled={ocupado || pregunta.trim() === ''}
-          className="btn-secondary"
-        >
-          {t('results.chatAsk')}
-        </button>
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => void preguntar()}
+            disabled={ocupado || pregunta.trim() === ''}
+            className="btn-secondary"
+          >
+            {t('results.chatAsk')}
+          </button>
+        </div>
       </div>
 
       <p className="text-[11px] text-slate-500 leading-relaxed">

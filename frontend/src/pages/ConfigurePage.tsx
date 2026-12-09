@@ -34,7 +34,8 @@ type Props = {
  *   1. al entrar se crea la receta de datos con los bloques del proyecto;
  *   2. la alineación se calcula sola (por ID, no por posición: RB-3);
  *   3. el usuario la confirma: sin esa confirmación el model request falla;
- *   4. el usuario elige la variable de clase (obligatoria para DIABLO);
+ *   4. el usuario elige la variable de clase (obligatoria para DIABLO y
+ *      sPLS-DA);
  *   5. se encola el modelo y se navega a la pantalla de resultados.
  *
  * Si la receta ya existe (el usuario vuelve a esta pantalla), se recupera
@@ -276,7 +277,17 @@ export function ConfigurePage({ onBack, onNext }: Props) {
     setResult(null);
 
     const modelo: BackendModelType =
-      state.modelConfig.model_type === 'DIABLO' ? 'DIABLO' : 'PCA';
+      state.modelConfig.model_type === 'DIABLO'
+        ? 'DIABLO'
+        : state.modelConfig.model_type === 'sPLS-DA'
+          ? 'sPLS-DA'
+          : 'PCA';
+    // El sPLS-DA es mono-bloque: el `keepX` es del primer bloque de
+    // variables, el único que usa el worker (con más de uno, el backend
+    // rechaza el job).
+    const bloquesVariables = dataset.blocks.filter(
+      (bloque) => bloque.role === 'block',
+    );
     const keepX =
       modelo === 'DIABLO'
         ? buildKeepXSelection(
@@ -284,7 +295,13 @@ export function ConfigurePage({ onBack, onNext }: Props) {
             dataset.blocks,
             state.modelConfig.n_components,
           ).keepX
-        : undefined;
+        : modelo === 'sPLS-DA'
+          ? buildKeepXSelection(
+              state.modelConfig.keepXValues,
+              bloquesVariables.slice(0, 1),
+              state.modelConfig.n_components,
+            ).keepX
+          : undefined;
     const solicitud: ModelRequest = {
       dataset_id: dataset.id,
       model_type: modelo,

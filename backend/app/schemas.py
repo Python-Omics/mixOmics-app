@@ -192,15 +192,17 @@ class Figure(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     kind: Literal[
-        "pca", "biomarkers", "circos", "heatmap", "network"
+        "pca", "biomarkers", "circos", "heatmap", "network", "variables"
     ] = Field(
         ...,
         description=(
             "Tipo de figura. 'pca' es el sample plot del PCA; 'biomarkers' "
             "es el loading plot y 'circos' el círculo de correlaciones del "
             "DIABLO; 'heatmap' es el heatmap clusterizado (CIM) y 'network' "
-            "la red de relevancia del DIABLO. El renderer decide cómo "
-            "presentarla a partir de este valor."
+            "la red de relevancia del DIABLO; 'variables' es el círculo de "
+            "correlaciones de las variables (el plotVar de los modelos "
+            "supervisados). El renderer decide cómo presentarla a partir de "
+            "este valor."
         ),
     )
     path: str = Field(
@@ -308,7 +310,7 @@ class Capabilities(BaseModel):
         description="Si el paquete mixOmics de R está disponible.",
     )
     models: list[str] = Field(
-        default_factory=lambda: ["PCA", "DIABLO"],
+        default_factory=lambda: ["PCA", "DIABLO", "sPLS-DA"],
         description=(
             "Modelos que acepta el contrato (S31). Que DIABLO pueda "
             "ejecutarse además depende de 'r' y 'mixomics': la UI deshabilita "
@@ -859,11 +861,11 @@ class ModelRequest(BaseModel):
             "ID de la sesión de datos (Dataset.id) sobre la que se ejecuta el modelo."
         ),
     )
-    model_type: Literal["PCA", "DIABLO"] = Field(
+    model_type: Literal["PCA", "DIABLO", "sPLS-DA"] = Field(
         ...,
         description=(
-            "Modelo a ejecutar. sPLS-DA está diferido (S6) y no forma parte "
-            "de este contrato."
+            "Modelo a ejecutar. El sPLS-DA es supervisado y mono-bloque: "
+            "exige variable de clase y un solo bloque de variables."
         ),
     )
     n_components: int = Field(
@@ -877,7 +879,8 @@ class ModelRequest(BaseModel):
         description=(
             "Variables a conservar por bloque, con la convención de mixOmics: "
             "una lista por bloque con un valor por componente. El worker "
-            "exige que la lista tenga tantos elementos como componentes."
+            "exige que la lista tenga tantos elementos como componentes. El "
+            "sPLS-DA solo admite un bloque: su lista es la de ese bloque."
         ),
     )
     design: list[list[float]] | None = Field(
@@ -1148,7 +1151,7 @@ class JobModelSpec(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    model_type: Literal["PCA", "DIABLO"]
+    model_type: Literal["PCA", "DIABLO", "sPLS-DA"]
     n_components: int = Field(ge=1, le=10)
     keepX: dict[str, list[int]] | None = None
     design: list[list[float]] | None = None

@@ -1136,6 +1136,15 @@ def _nombre_de_la_receta(store: DatasetStore, dataset_id: str | None) -> str:
     return receta.id
 
 
+#: Los modelos que necesitan variable de clase (supervisados).
+MODELOS_SUPERVISADOS = {"DIABLO", "sPLS-DA"}
+
+
+def _slug_de_modelo(model_type: str) -> str:
+    """El nombre canónico en minúsculas, sin guiones: ``sPLS-DA`` -> ``splsda``."""
+    return model_type.lower().replace("-", "")
+
+
 @app.post(
     "/v1/model/",
     response_model=JobAccepted,
@@ -1177,15 +1186,15 @@ async def ejecutar_modelo(
             },
         )
 
-    # El DIABLO es supervisado: sin variable de clase no hay nada que
-    # ajustar. Se comprueba acá, antes de encolar, para que el usuario
-    # reciba el error en la respuesta y no en el polling del job.
+    # El DIABLO y el sPLS-DA son supervisados: sin variable de clase no hay
+    # nada que ajustar. Se comprueba acá, antes de encolar, para que el
+    # usuario reciba el error en la respuesta y no en el polling del job.
     target = payload.target if payload.target is not None else receta.target
-    if payload.model_type == "DIABLO" and target is None:
+    if payload.model_type in MODELOS_SUPERVISADOS and target is None:
         raise PythomicsError(
             ErrorCode.E_TARGET_COLUMN_MISSING,
             detail={
-                "reason": "diablo_requires_target",
+                "reason": f"{_slug_de_modelo(payload.model_type)}_requires_target",
                 "model_type": payload.model_type,
             },
         )

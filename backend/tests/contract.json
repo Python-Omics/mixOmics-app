@@ -163,6 +163,29 @@
       }
     },
     {
+      "name": "runModelSplsda",
+      "descripcion": "Encola un sPLS-DA (supervisado, mono-bloque) con el keepX del bloque de variables.",
+      "method": "POST",
+      "path": "/v1/model/",
+      "status": 202,
+      "body": {
+        "dataset_id": "$dataset_id",
+        "model_type": "sPLS-DA",
+        "n_components": 2,
+        "seed": "$seed",
+        "target": {
+          "block": "nutrimouse_meta.csv",
+          "column": "genotype"
+        },
+        "keepX": {
+          "nutrimouse_gene.csv": [
+            10,
+            10
+          ]
+        }
+      }
+    },
+    {
       "name": "runReport",
       "descripcion": "Encola el reporte PDF de un analisis ya terminado. La parte determinista no necesita el stack RAG; la narrativa del LLM es opcional y va apagada por defecto (S13).",
       "method": "POST",
@@ -647,7 +670,8 @@
             "biomarkers",
             "circos",
             "heatmap",
-            "network"
+            "network",
+            "variables"
           ]
         },
         {

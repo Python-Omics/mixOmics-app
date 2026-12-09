@@ -42,11 +42,9 @@ export type BackendLogEntry = {
  * Tipos de modelo soportados por mixOmics. En la POC los nombres van en inglés
  * (RNF-U-3: nomenclatura científica en inglés).
  *
- * OJO: el contrato del backend solo acepta `PCA` y `DIABLO` (S6: el
- * sPLS-DA mono-bloque está diferido). `ModelType` sigue incluyendo los
- * modelos de la POC porque el selector todavía los ofrece; el tipo del
- * contrato es `BackendModelType` y la migración del selector es de la
- * segunda mitad de T10.
+ * OJO: el contrato del backend acepta `PCA`, `DIABLO` y `sPLS-DA`. El
+ * `PLS-DA` (sin dispersión) sigue sin implementarse: el selector lo
+ * normaliza a PCA. El tipo del contrato es `BackendModelType`.
  */
 export type ModelType = 'PCA' | 'PLS-DA' | 'sPLS-DA' | 'DIABLO';
 
@@ -83,8 +81,11 @@ export type ModelConfig = {
  *
  * El DIABLO además necesita R y mixOmics disponibles: eso lo informa
  * `/v1/health` (S26) y la UI deshabilita la opción en vez de fallar.
+ *
+ * El sPLS-DA es supervisado (exige variable de clase) y mono-bloque: el
+ * `keepX` es del único bloque de variables.
  */
-export type BackendModelType = 'PCA' | 'DIABLO';
+export type BackendModelType = 'PCA' | 'DIABLO' | 'sPLS-DA';
 
 /**
  * Rol de un bloque dentro de la receta.
@@ -107,7 +108,13 @@ export type BlockRole = 'block' | 'metadata';
  * El esquema del backend admite más clases (menciona `cim`); el contrato
  * del MVP cubre estas cinco.
  */
-export type FigureKind = 'pca' | 'biomarkers' | 'circos' | 'heatmap' | 'network';
+export type FigureKind =
+  | 'pca'
+  | 'biomarkers'
+  | 'circos'
+  | 'heatmap'
+  | 'network'
+  | 'variables';
 
 /**
  * Etapa del pipeline de un job (S30).

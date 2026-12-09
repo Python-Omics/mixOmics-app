@@ -396,6 +396,13 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
   let dataset: Dataset | null = null;
   /** Variable de clase fijada en la receta. */
   let target: TargetSpec | null = null;
+  /**
+   * Modelo que se encoló en `POST /v1/model/`.
+   *
+   * El job terminado lo informa en `result.model_type`, como hace el
+   * backend: el modelo que se corrió, no uno fijo.
+   */
+  let modeloPedido = 'PCA';
   /** Paleta de las figuras guardada en la receta. */
   let palette: PaletteSpec | null = null;
   /** Etapa del job en la que está el polling. */
@@ -511,7 +518,7 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
       ];
     }
     return {
-      model_type: 'PCA',
+      model_type: modeloPedido,
       blocks: nombres,
       n_components: 2,
       explained_variance_ratio: [0.61, 0.24],
@@ -559,7 +566,7 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
         mixomics_version: null,
         seed: 42,
         peak_rss_mb: 512,
-        params: { model_type: 'PCA', n_components: 2, center: true },
+        params: { model_type: modeloPedido, n_components: 2, center: true },
         preprocessing: [],
         data_files: [
           {
@@ -816,6 +823,8 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
       if (options.modelResponse) {
         return options.modelResponse;
       }
+      const cuerpo = (body ?? {}) as { model_type?: string };
+      if (cuerpo.model_type) modeloPedido = cuerpo.model_type;
       return ok(202, { job_id: JOB_ID });
     }
     if (path === '/v1/reporte/') {

@@ -17,9 +17,9 @@ type Props = {
   /**
    * Si el modelo supervisado puede ejecutarse.
    *
-   * El DIABLO es supervisado: sin variable de clase el backend rechaza la
-   * solicitud con `E_TARGET_COLUMN_MISSING`. La pantalla de configuración
-   * sabe si hay una columna elegida y lo pasa por acá.
+   * El DIABLO y el sPLS-DA son supervisados: sin variable de clase el
+   * backend rechaza la solicitud con `E_TARGET_COLUMN_MISSING`. La pantalla
+   * de configuración sabe si hay una columna elegida y lo pasa por acá.
    */
   supervisedAvailable?: boolean;
   /** Bloques de la receta: de acá salen los nombres y las dimensiones. */
@@ -54,6 +54,14 @@ type ParameterDef = {
   kind: 'keepX';
   labelKey: MessageKey;
   helpKey: MessageKey;
+  /**
+   * El modelo se ajusta sobre un solo bloque de variables.
+   *
+   * El control muestra solo el primero: es el único que usa el backend.
+   */
+  singleBlock?: boolean;
+  /** Aviso para cuando la receta tiene más de un bloque de variables. */
+  multiBlockWarningKey?: MessageKey;
 };
 
 const MODEL_PARAMETERS: Record<BackendModelType, ParameterDef[]> = {
@@ -65,13 +73,19 @@ const MODEL_PARAMETERS: Record<BackendModelType, ParameterDef[]> = {
       helpKey: 'model.keepXHelp',
     },
   ],
+  'sPLS-DA': [
+    {
+      kind: 'keepX',
+      labelKey: 'model.keepXLabel',
+      helpKey: 'model.keepXHelpSingleBlock',
+      singleBlock: true,
+      multiBlockWarningKey: 'model.splsdaSingleBlockWarning',
+    },
+  ],
 };
 
 /**
  * Opciones de modelo. Solo las que el backend acepta (S6, S31).
- *
- * El sPLS-DA mono-bloque está diferido a MVP+1: ofrecerlo sería prometer un
- * modelo que nadie implementa.
  *
  * La descripción vive en el catálogo de mensajes (`descriptionKey`): el copy
  * es traducible, el nombre del modelo no (nomenclatura científica en
@@ -93,6 +107,12 @@ const MODEL_OPTIONS: Array<{
     value: 'DIABLO',
     label: 'DIABLO',
     descriptionKey: 'model.descDIABLO',
+    requiresClasses: true,
+  },
+  {
+    value: 'sPLS-DA',
+    label: 'sPLS-DA',
+    descriptionKey: 'model.descSplsda',
     requiresClasses: true,
   },
 ];
@@ -128,6 +148,11 @@ function KeepXParameter({
   const t = useTranslate();
   const helpId = 'model-keepx-help';
   const variableBlocks = blocks.filter((block) => block.role === 'block');
+  // El sPLS-DA es mono-bloque: el control ofrece el primer bloque de
+  // variables, el único que usa el backend.
+  const bloques = definition.singleBlock
+    ? variableBlocks.slice(0, 1)
+    : variableBlocks;
 
   return (
     <fieldset className="space-y-3" aria-describedby={helpId}>
@@ -137,7 +162,7 @@ function KeepXParameter({
       </p>
 
       <ul className="space-y-2">
-        {variableBlocks.map((block, blockIndex) => {
+        {bloques.map((block, blockIndex) => {
           const inputId = `model-keepx-${blockIndex}`;
           const infoId = `model-keepx-info-${blockIndex}`;
           const value = values[block.name];
@@ -194,6 +219,22 @@ function KeepXParameter({
           );
         })}
       </ul>
+
+      {/*
+        El aviso no bloquea: el backend es quien rechaza el análisis con un
+        error claro. La UI avisa para que el usuario lo sepa antes.
+      */}
+      {definition.multiBlockWarningKey && variableBlocks.length > 1 && (
+        <p
+          role="status"
+          className="text-sm text-sem-warning bg-sem-warning-bg border border-sem-warning-border rounded px-3 py-2"
+        >
+          <span className="inline-flex items-start gap-2">
+            <WarningIcon className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{t(definition.multiBlockWarningKey)}</span>
+          </span>
+        </p>
+      )}
     </fieldset>
   );
 }
@@ -225,8 +266,8 @@ export function ModelConfigForm({
 
   /**
    * El tipo de modelo vive en el estado del proyecto, que es compartido con
-   * otras pantallas. Como el contrato del backend solo acepta PCA y DIABLO
-   * (S6), un valor que no esté en el contrato se normaliza a PCA: el
+   * otras pantallas. Como el contrato del backend solo acepta PCA, DIABLO y
+   * sPLS-DA (S6), un valor que no esté en el contrato se normaliza a PCA: el
    * catálogo de datasets de ejemplo sugiere `sPLS-DA` para uno de ellos.
    */
   const soportado = MODEL_OPTIONS.some((opcion) => opcion.value === cfg.model_type);
@@ -240,9 +281,15 @@ export function ModelConfigForm({
   const modelo: BackendModelType = selected?.value ?? 'PCA';
   const requiereClase = selected?.requiresClasses ?? false;
   const parametros = MODEL_PARAMETERS[modelo] ?? [];
+  // El sPLS-DA es mono-bloque: solo se mira el primer bloque de variables,
+  // el único cuyo keepX viaja en el request.
+  const bloquesKeepX =
+    modelo === 'sPLS-DA'
+      ? blocks.filter((block) => block.role === 'block').slice(0, 1)
+      : blocks;
   const keepXSelection = buildKeepXSelection(
     cfg.keepXValues,
-    blocks,
+    bloquesKeepX,
     cfg.n_components,
   );
 
@@ -250,7 +297,7 @@ export function ModelConfigForm({
     cfg.n_components >= 1 &&
     cfg.n_components <= 10 &&
     (!requiereClase || supervisedAvailable === true) &&
-    (modelo !== 'DIABLO' || keepXSelection.valid) &&
+    (modelo === 'PCA' || keepXSelection.valid) &&
     paletaValida;
 
   /** Actualiza un input y acota su valor al número de variables del bloque. */

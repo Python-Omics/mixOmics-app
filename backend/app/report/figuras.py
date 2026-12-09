@@ -75,6 +75,15 @@ MODELOS: dict[str, ModeloReporte] = {
             ),
         ),
     ),
+    "sPLS-DA": ModeloReporte(
+        "sPLS-DA",
+        True,
+        (
+            FiguraClave("pca", SECCION_RESUMEN, "figura_pca"),
+            FiguraClave("biomarkers", SECCION_BIOMARCADORES, "figura_biomarkers"),
+            FiguraClave("variables", SECCION_RESUMEN, "figura_variables"),
+        ),
+    ),
     "DIABLO": ModeloReporte(
         "DIABLO",
         True,

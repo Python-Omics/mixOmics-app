@@ -46,6 +46,7 @@ const FIGURE_KIND_KEYS: Record<FigureKind, MessageKey> = {
   circos: 'results.figureKind.circos',
   heatmap: 'results.figureKind.heatmap',
   network: 'results.figureKind.network',
+  variables: 'results.figureKind.variables',
 };
 
 /**

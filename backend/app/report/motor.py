@@ -212,6 +212,16 @@ def _fecha(marca: Any) -> str:
         return str(marca)
 
 
+def _prefijo_de_componente(model_type: str) -> str:
+    """El prefijo de los componentes, según el modelo.
+
+    "PC" es la nomenclatura del PCA (RNF-U-3: la nomenclatura publicada no
+    se traduce). Los demás modelos nombran sus ejes "comp", como hace
+    mixOmics: en un sPLS-DA decir "PC1" sería incorrecto.
+    """
+    return "PC" if model_type == "PCA" else "Comp"
+
+
 def _varianza_explicada(resultado: dict, idioma: str) -> str:
     """La varianza explicada, componente por componente (S6).
 
@@ -221,8 +231,9 @@ def _varianza_explicada(resultado: dict, idioma: str) -> str:
     valores = resultado.get("explained_variance_ratio")
     if not isinstance(valores, list):
         return ""
+    prefijo = _prefijo_de_componente(str(resultado.get("model_type") or ""))
     partes = [
-        f"PC{indice} {_porcentaje(valor, 1, idioma)}"
+        f"{prefijo}{indice} {_porcentaje(valor, 1, idioma)}"
         for indice, valor in enumerate(valores[:10], start=1)
     ]
     return " · ".join(partes)
