@@ -1,7 +1,8 @@
 {
   "name": "pythomics-desktop",
-  "version": "0.1.0",
-  "description": "Pythomics — aplicación de escritorio para integración multi-ómica sin código",
+  "version": "1.0.0",
+  "description": "Py-Omics Studio — aplicación de escritorio para integración multi-ómica sin código",
+  "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
   "main": "electron/main.cjs",

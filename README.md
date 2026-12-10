@@ -119,6 +119,6 @@ Desde la raíz del repo:
 
 ## Licencia
 
-**GPL-3.0-or-later**. [`LICENSE`](LICENSE).
+**AGPL-3.0-only**. [`LICENSE`](LICENSE).
 
-> Pendiente: agregar las cabeceras GPL en los archivos fuente.
+> Los archivos fuente llevan el encabezado de la licencia.

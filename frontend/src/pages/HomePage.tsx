@@ -1,3 +1,21 @@
+// Py-Omics Studio — port a Python de la librería mixOmics (R/Bioconductor).
+//
+// Copyright (C) 2026 Javier Campos
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, version 3.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 import { BiologyBand } from '../components/BiologyBand';
 import { ChartIcon, SettingsIcon } from '../components/icons';
 import { useTranslate } from '../i18n';
@@ -63,7 +81,7 @@ export function HomePage({ onStart, onOpenSettings }: Props) {
       </a>
 
       <header className="flex items-center justify-between px-6 py-4 bg-white border-b border-pharma-200 shrink-0">
-        <h1 className="text-xl font-bold tracking-tight">Pythomics</h1>
+        <h1 className="text-xl font-bold tracking-tight">{t('app.name')}</h1>
 
         <button
           type="button"

@@ -1,9 +1,9 @@
 {
   "name": "pythomics-dev",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Tareas del entorno de desarrollo en contenedores de Pythomics. El backend, las suites y el smoke corren en Docker; el frontend (Electron) corre en el host porque necesita una ventana real.",
-  "license": "GPL-3.0-or-later",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "engines": {
     "node": ">=20.10"

@@ -1,3 +1,21 @@
+# Py-Omics Studio — port a Python de la librería mixOmics (R/Bioconductor).
+#
+# Copyright (C) 2026 Javier Campos
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 """API local de Pythomics.
 
 Capas:
@@ -1047,7 +1065,10 @@ def chat_rag(
         # hablar con el mismo cliente que el reporte, no con el global.
         from app.llm.cliente import cliente_configurado
 
-        cliente = cliente_configurado(api_key=x_pythomics_llm_key or None)
+        cliente = cliente_configurado(
+            api_key=x_pythomics_llm_key or None,
+            data_dir=request.app.state.DATA_DIR,
+        )
         out = _rag.answer_question(
             payload.question,
             job_id=payload.job_id,
@@ -1382,11 +1403,11 @@ def listar_modelos_llm(
     response_model=LLMConfig,
     status_code=status.HTTP_200_OK,
 )
-def leer_config_llm() -> LLMConfig:
+def leer_config_llm(request: Request) -> LLMConfig:
     """La elección actual del usuario: proveedor y modelo."""
     from app.llm.config import leer_configuracion
 
-    configuracion = leer_configuracion()
+    configuracion = leer_configuracion(request.app.state.DATA_DIR)
     return LLMConfig(
         proveedor=configuracion.proveedor,
         modelo=configuracion.modelo,
@@ -1399,7 +1420,7 @@ def leer_config_llm() -> LLMConfig:
     response_model=LLMConfig,
     status_code=status.HTTP_200_OK,
 )
-def guardar_config_llm(payload: LLMConfigRequest) -> LLMConfig:
+def guardar_config_llm(request: Request, payload: LLMConfigRequest) -> LLMConfig:
     """Guarda la elección del proveedor y el modelo.
 
     No lleva la API key: esa nunca se escribe en el backend (RNF-S-1).
@@ -1418,7 +1439,7 @@ def guardar_config_llm(payload: LLMConfigRequest) -> LLMConfig:
         modelo=payload.modelo,
         base_url=payload.base_url,
     )
-    guardar_configuracion(configuracion)
+    guardar_configuracion(configuracion, request.app.state.DATA_DIR)
     return LLMConfig(
         proveedor=configuracion.proveedor,
         modelo=configuracion.modelo,

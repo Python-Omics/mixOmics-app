@@ -1,11 +1,31 @@
 <!DOCTYPE html>
+<!--
+  Py-Omics Studio — port a Python de la librería mixOmics (R/Bioconductor).
+
+  Copyright (C) 2026 Javier Campos
+
+  SPDX-License-Identifier: AGPL-3.0-only
+
+  This program is free software: you can redistribute it and/or modify
+  it under the terms of the GNU Affero General Public License as published by
+  the Free Software Foundation, version 3.
+
+  This program is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  GNU Affero General Public License for more details.
+
+  You should have received a copy of the GNU Affero General Public License
+  along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+
 <html lang="es" data-locale="es" data-theme="pharmacy-fresh">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta http-equiv="Content-Security-Policy"
           content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:8501 ws://127.0.0.1:5173 http://localhost:5173 ws://localhost:5173;" />
-    <title>Pythomics — Análisis multi-ómico</title>
+    <title>Py-Omics Studio — Análisis multi-ómico</title>
     <!--
       Anti-FOUC: aplica tema, idioma y título antes del primer paint.
       Script bloqueante (sin defer/async) en <head>, antes del bundle de
@@ -69,7 +89,7 @@
   <body class="bg-pharma-50 text-slate-900">
     <!-- Splash screen: visible hasta que React monte -->
     <div id="splash" role="status" aria-live="polite">
-      <div class="logo">Pythomics</div>
+      <div class="logo">Py-Omics Studio</div>
       <div class="tagline" data-tagline-es="Análisis multi-ómico" data-tagline-en="Multi-omics analysis"></div>
       <div class="spinner" aria-hidden="true"></div>
     </div>

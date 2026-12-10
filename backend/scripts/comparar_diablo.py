@@ -1,3 +1,21 @@
+# Py-Omics Studio — port a Python de la librería mixOmics (R/Bioconductor).
+#
+# Copyright (C) 2026 Javier Campos
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 """Compara el DIABLO nativo con el de R, sobre el mismo dataset.
 
 La librería verificó la paridad del `block_splsda` contra R (atol 1e-6) con sus
@@ -160,8 +178,8 @@ def main() -> int:
         print("  esperable y la explica la propia librería: mixOmics inicializa")
         print("  los loadings con una SVD **aproximada cuyo signo es aleatorio**,")
         print("  y la iteración no es convexa, así que el signo decide qué")
-        print("  solución se encuentra ("the same model fitted twice with")
-        print("  mixOmics can return two different solutions"). El nativo usa la")
+        print('  solución se encuentra ("the same model fitted twice with"')
+        print('  mixOmics can return two different solutions"). El nativo usa la')
         print("  SVD exacta y es determinista.")
         return 1
     print(f"los dos caminos coinciden (tolerancia {TOLERANCIA})")

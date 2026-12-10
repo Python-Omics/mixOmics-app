@@ -1,3 +1,21 @@
+// Py-Omics Studio — port a Python de la librería mixOmics (R/Bioconductor).
+//
+// Copyright (C) 2026 Javier Campos
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, version 3.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 import { test as base, expect, type Page } from '@playwright/test';
 import { createIntl } from 'react-intl';
 import { spawnSync } from 'node:child_process';
@@ -278,14 +296,14 @@ async function mockNutrimouseAssets(page: Page) {
   });
 }
 
-test.describe('Pythomics frontend — POC', () => {
+test.describe('Py-Omics Studio frontend — POC', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
   });
 
   test('carga la app con los 3 pasos en el sidebar', async ({ page }) => {
     await gotoPipeline(page);
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pythomics');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Py-Omics Studio');
     await expect(
       page.getByRole('button', { name: es['nav.load'] }),
     ).toBeVisible();
@@ -606,7 +624,7 @@ test.describe('Pythomics frontend — POC', () => {
     test('la app arranca en Inicio, sin el sidebar de pasos', async ({ page }) => {
       // Un solo h1 por pantalla
       await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pythomics');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Py-Omics Studio');
       // Un solo landmark de contenido (Home y pipeline no coexisten)
       await expect(page.locator('#main-content')).toHaveCount(1);
       // La bajada del hero. El copy vive en el catálogo: se lee de `es.json`
@@ -654,9 +672,9 @@ test.describe('Pythomics frontend — POC', () => {
       ).toHaveAttribute('aria-current', 'page');
     });
 
-    test('el título Pythomics del sidebar vuelve a Inicio', async ({ page }) => {
+    test('el título Py-Omics Studio del sidebar vuelve a Inicio', async ({ page }) => {
       await gotoPipeline(page);
-      await page.getByRole('button', { name: 'Pythomics' }).click();
+      await page.getByRole('button', { name: 'Py-Omics Studio' }).click();
       await expect(
         page.getByRole('button', { name: es['home.cta'] }),
       ).toBeVisible();
@@ -672,7 +690,7 @@ test.describe('Pythomics frontend — POC', () => {
       await page.getByRole('button', { name: es['nav.results'] }).click();
       await expect(page.getByText(es['topbar.step.results'])).toBeVisible();
 
-      await page.getByRole('button', { name: 'Pythomics' }).click();
+      await page.getByRole('button', { name: 'Py-Omics Studio' }).click();
       await expect(
         page.getByRole('button', { name: es['home.cta'] }),
       ).toBeVisible();
@@ -689,7 +707,7 @@ test.describe('Pythomics frontend — POC', () => {
         page.getByRole('listitem').filter({ hasText: 'demo.csv' }),
       ).toBeVisible();
 
-      await page.getByRole('button', { name: 'Pythomics' }).click();
+      await page.getByRole('button', { name: 'Py-Omics Studio' }).click();
       await gotoPipeline(page);
 
       await expect(
@@ -1921,7 +1939,7 @@ test.describe('Anti-FOUC y CSP', () => {
     });
 
     await page.reload();
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pythomics');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Py-Omics Studio');
     expect(violations).toEqual([]);
   });
 });

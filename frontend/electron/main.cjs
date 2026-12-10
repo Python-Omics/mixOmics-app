@@ -1,3 +1,21 @@
+// Py-Omics Studio — port a Python de la librería mixOmics (R/Bioconductor).
+//
+// Copyright (C) 2026 Javier Campos
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, version 3.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 'use strict';
 
 /**
@@ -1404,7 +1422,7 @@ function setupIpc() {
         ok: false,
         error:
           'El backend externo no se puede reiniciar desde la app: no es un ' +
-          'proceso de Pythomics. Reiniciá el contenedor del backend ' +
+          'proceso de Py-Omics Studio. Reiniciá el contenedor del backend ' +
           '(docker compose restart backend).',
       };
     }
@@ -1886,7 +1904,7 @@ app.whenReady().then(() => {
       dialog.showMessageBox(mainWindow, {
         type: 'warning',
         title: 'El backend no pudo iniciarse',
-        message: 'Pythomics no pudo levantar el motor de análisis local.',
+        message: 'Py-Omics Studio no pudo levantar el motor de análisis local.',
         detail: `${err.message}\n\nLa aplicación queda en línea, pero los análisis no funcionarán hasta que el backend esté disponible.`,
         buttons: ['OK'],
       });
