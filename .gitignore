@@ -248,8 +248,4 @@ tutorial_outputs/
 design/
 node_modules/
 
-# El paquete de demostración completo (240 MB) pesa más que el límite de
-# GitHub (100 MB por archivo): vive en un Release, no en el repo.
-#   gh release create demo pythomics-demo-full.zip
-pythomics-demo-full.zip
 zi3UKgeV

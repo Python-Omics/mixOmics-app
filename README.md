@@ -1,124 +1,117 @@
-# Pythomics
+# Py-Omics Studio
 
-Pythomics es un port a Python de la librería `mixOmics` (R/Bioconductor) para integración multi-ómica, junto con una aplicación de escritorio (Electron) que permite a biólogos e investigadores, sin necesariamente experiencia en programación, **ejecutar un pipeline completo de integración y análisis multi-ómico**, todo en el equipo del usuario. Es decir, las matrices crudas nunca salen del entorno local. El cálculo estadístico se ejecuta 100% en local, con tolerancia numérica 1e-6 frente a R. La app trae 3 datasets de ejemplo (**nutrimouse, srbct, breast.TCGA**) para probarla sin necesidad de datos propios.
+Py-Omics Studio is a Python port of the `mixOmics` library (R/Bioconductor) for multi-omics
+integration, together with a desktop application (Electron) that lets biologists and researchers,
+without necessarily having programming experience, **run a complete multi-omics integration and
+analysis pipeline**, entirely on their own machine. In other words, the raw matrices never leave
+the local environment. The statistical computation runs 100% locally, with a numerical tolerance of
+1e-6 against R. The app ships with 3 example datasets (**nutrimouse, srbct, breast.TCGA**) so it can
+be tried without bringing your own data.
 
-En versiones futuras, y solo con consentimiento explícito, se podrán consultar APIs biológicas públicas (UniProt, MyGene...) y servicios de LLM para funcionalidades adicionales que ayuden a apoyar el proceso de análisis, pero siempre enviando únicamente identificadores genéricos y métricas agregadas.
+In future versions, and only with explicit consent, public biological APIs (UniProt, MyGene...) and
+LLM services may be queried for additional features that help support the analysis process, always
+sending only generic identifiers and aggregated metrics.
 
-![Vista previa de la app](preview.png)
+![App preview](preview.png)
 
-## Requisitos
+## Requirements
 
-| Requisito |
+| Requirement |
 |---|
-| **Docker** con Compose v2: imagen trae Python 3.13, R 4.6.0, mixOmics 6.38.0 y rpy2. |
-| **Node ≥ 20.10** y npm ≥ 10: solo para frontend, app corre en el host         |
-| Los dos repos (app y librería) juntos (ver abajo) |
+| **Docker** with Compose v2: the image ships Python 3.13, R 4.6.0, mixOmics 6.38.0 and rpy2. |
+| **Node ≥ 20.10** and npm ≥ 10: only for the frontend; the app itself runs on the host         |
+| The two repositories (app and library) side by side (see below) |
 
 
 ## Setup
 
-### Opción 1: descargando zip demo
+### Cloning the repositories
 
-[![Descargar el paquete de demostración (240 MB)](pythomics-demo.svg)](https://github.com/Python-Omics/mixOmics-app/releases/download/demo/pythomics-demo-full.zip)
-
-Descomprimir el zip y:
+The `pythomics` library is a separate repository, **one level up**:
 
 ```bash
-cd mixOmics-app
-npm run dev
-```
-
-El paquete trae los dos repositorios, las dependencias ya instaladas y los
-binarios de **Linux, Windows y macOS**: el setup elige los de la plataforma
-donde se abre, así que no hace falta red ni `npm install`. Los únicos
-requisitos son **Docker** (con Docker Desktop corriendo) y **Node ≥ 20.10**. La
-primera vez se compila la imagen del backend: **~13 min**.
-
-### Opción 2: clonando repositorios manualmente
-
-La librería `pythomics` es un repositorio aparte, **un nivel arriba**:
-
-```bash
-# En el directorio donde se quieran clonar los repositorios:
+# In the directory where you want the repositories cloned:
 git clone https://github.com/Python-Omics/mixOmics-app.git
 git clone https://github.com/Python-Omics/omics.git
 ```
 
-Quedan así, uno al lado del otro:
+They end up side by side:
 
 ```
 mixomics-python/
-├── omics/          ← el repositorio de la librería pythomics
-└── mixOmics-app/   ← este repo
+├── omics/          ← the pythomics library repository
+└── mixOmics-app/   ← this repo
 ```
 
-Esto únicamente se mantiene así mientras no se publique la librería en PyPI.
+This layout is only kept this way until the library is published on PyPI.
 
-### Ejecución
+### Running
 
-Desde el mismo directorio donde están ambos repositorios:
+From the directory that holds both repositories:
 
 ```bash
 cd mixOmics-app
 npm run dev
 ```
 
-El comando hace, en orden:
+The command does, in order:
 
-1. **`npm run setup`**: prepara entorno y dependencias.
-2. **`npm run up`**: levanta el backend y se asegura de que el contenedor corra
-   el código actual. La primera vez compila la imagen: ~13 min.
-3. **La app de escritorio**: launcher lee entorno y abre la ventana.
+1. **`npm run setup`**: prepares the environment and the dependencies.
+2. **`npm run up`**: starts the backend and makes sure the container runs the
+   current code. The first time it builds the image: ~13 min.
+3. **The desktop app**: the launcher reads the environment and opens the window.
 
-## Qué hace la app hoy
+## What the app does today
 
-El pipeline son tres pasos: **Cargar → Configurar → Resultados**.
+The pipeline is three steps: **Load → Configure → Results**.
 
-### 1. Cargar
+### 1. Load
 
-Se aceptan archivos `.csv` y `.tsv`. La convención de columnas es la
-de Python: **una fila por muestra, una columna por variable, y la primera
-columna es el ID de muestra**.
+`.csv` and `.tsv` files are accepted. The column convention is the Python
+one: **one row per sample, one column per variable, and the first column is
+the sample ID**.
 
-### 2. Configurar
+### 2. Configure
 
-Tres secciones:
+Four sections:
 
-- **Dataset**: la receta que se crea en el backend (qué bloques entran y con
-  qué rol). El backend guarda la **receta**, nunca las matrices.
-- **Alineación**: intersección de los IDs de muestra de los bloques, en el
-  orden canónico del primer bloque, con el reporte de las descartadas por
-  bloque. El usuario la confirma; sin esa confirmación el modelo no se puede
-  encolar.
-- **Modelo**: PCA o DIABLO (por ahora), cantidad de componentes y variable de clase.
-- **Paleta de las figuras**: un color por bloque ómico, uno por clase de la
-  variable de clase, los dos colores de las correlaciones (positiva y negativa) y
-  el mapa de temperatura del heatmap.
+- **Dataset**: the recipe created in the backend (which blocks take part and
+  with what role). The backend stores the **recipe**, never the matrices.
+- **Alignment**: the intersection of the sample IDs of the blocks, in the
+  canonical order of the first block, with a report of the ones dropped per
+  block. The user confirms it; without that confirmation the model cannot be
+  queued.
+- **Model**: PCA, DIABLO, sPLS-DA, sPCA, iPCA, siPCA or RCC, how many
+  components, and the class variable.
+- **Figure palette**: one color per omics block, one per class of the class
+  variable, the two correlation colors (positive and negative) and the
+  heatmap's temperature map.
 
-### 3. Resultados
+### 3. Results
 
-La pantalla de resultados muestra lo que devuelve el job: la etapa actual
-(progreso **por etapa**), la varianza explicada, los loadings,
-los scores, los biomarcadores, las correlaciones entre bloques, las figuras y
-la trazabilidad del análisis (versión de la librería, de R y de mixOmics,
-semilla, parámetros efectivos y huella SHA-256 de los archivos).
+The results screen shows what the job returns: the current stage
+(progress **per stage**), the explained variance, the loadings,
+the scores, the biomarkers, the correlations between blocks, the figures and
+the traceability of the analysis (library version, R version and mixOmics
+version, seed, effective parameters and the SHA-256 fingerprint of the files).
 
 
-## Suite de pruebas
+## Test suite
 
-Desde la raíz del repo:
+From the root of the repo:
 
-| Comando | Qué corre |
+| Command | What it runs |
 |---|---|
-| `npm test` | Las tres suites de la app, en secuencia |
-| `npm run test:backend` | La del backend |
-| `npm run test:e2e` | Los E2E de Playwright sobre la UI  |
-| `npm run test:smoke` | La app Electron  |
-| `npm run test:library` | La de la librería `pythomics` (el otro repositorio) |
+| `npm test` | The app's test suites, in sequence |
+| `npm run test:backend` | The backend one |
+| `npm run test:electron` | The Electron process unit tests |
+| `npm run test:e2e` | The Playwright E2E over the UI  |
+| `npm run test:smoke` | The Electron app  |
+| `npm run test:library` | The `pythomics` library one (the other repository) |
 
 
-## Licencia
+## License
 
 **AGPL-3.0-only**. [`LICENSE`](LICENSE).
 
-> Los archivos fuente llevan el encabezado de la licencia.
+> The source files carry the license header.

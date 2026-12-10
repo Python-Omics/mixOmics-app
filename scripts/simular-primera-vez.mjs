@@ -29,7 +29,6 @@
  *   --frontend   frontend/node_modules   (se rehace con npm install)
  *   --docker     las imágenes pythomics-*  (se reconstruyen con npm run up)
  *   --env        .env                    (se regenera con el token)
- *   --cache      ~/.cache/pythomics-demo  (los binarios descargados)
  *
  * Después: `npm run dev` recorre el camino completo de una máquina nueva.
  *
@@ -63,11 +62,6 @@ const objetivos = {
     titulo: 'el .env con el token',
     que: [path.join(RAIZ, '.env')],
     como: 'el setup lo regenera',
-  },
-  cache: {
-    titulo: 'el caché de binarios descargados',
-    que: [path.join(os.homedir(), '.cache', 'pythomics-demo')],
-    como: 'se vuelven a descargar (o se copian de plataformas/)',
   },
 };
 
