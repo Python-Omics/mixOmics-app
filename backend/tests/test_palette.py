@@ -95,7 +95,7 @@ class _ModeloFalso:
         self.Y_ = y if y is not None else np.array(["A", "B"])
         # Las clases por muestra (la biblioteca las usa para los
         # perfiles de expresión del círculo).
-        self.classes = y
+        self.classes = self.Y_
 
         self.ncomp = {
             bloque: np.asarray(matriz).shape[1]
@@ -754,7 +754,7 @@ def test_la_paleta_llega_a_las_figuras_del_diablo(
         "plot_biomarkers": _Espia((figura, eje)),
         "plot_circos": _Espia((figura, eje)),
         "plot_cim": _Espia(_RejillaFalsa(figura)),
-        "plot_network": _Espia((figura, eje)),
+        "network": _Espia((figura, eje)),
     }
     for nombre, espia in espias.items():
         monkeypatch.setattr(visualizaciones, nombre, espia)
@@ -776,11 +776,14 @@ def test_la_paleta_llega_a_las_figuras_del_diablo(
     biomarkers = espias["plot_biomarkers"].llamadas[0]["kwargs"]
     assert biomarkers["block_colors"] == {"gene.csv": "#ff0000"}
 
-    # El circulo colorea los sectores por bloque (S6.2). La biblioteca ya no
-    # colorea el círculo por clase: son los bloques los que se conectan.
+    # El circulo colorea los sectores por bloque (S6.2) y el anillo de
+    # expresión por clase (S2).
     circos = espias["plot_circos"].llamadas[0]["kwargs"]
     # El círculo indexa los colores por posición del bloque.
     assert circos["color_blocks"] == ["#ff0000"]
+    # El anillo de expresión: un color por nivel de clase (S2).
+    assert circos["line"] is True
+    assert circos["color_y"] == ["#00ff00", worker.COLORES_CLASES[1]]
 
     # El CIM colorea las columnas por bloque y las filas por clase (S6.3).
     cim = espias["plot_cim"].llamadas[0]["kwargs"]
@@ -790,16 +793,50 @@ def test_la_paleta_llega_a_las_figuras_del_diablo(
         "B": worker.COLORES_CLASES[1],
     }
 
-    # La red de relevancia colorea los nodos por bloque (S6.4).
-    network = espias["plot_network"].llamadas[0]["kwargs"]
-    assert network["block_colors"] == {"gene.csv": "#ff0000"}
+    # La red colorea los nodos por bloque (S6.4).
+    red = espias["network"].llamadas[0]["kwargs"]
+    assert red["node_colors"] == ["#ff0000"]
 
 
-def test_la_red_de_relevancia_no_recibe_colores_de_clase(
+def test_el_circulo_colorea_el_anillo_de_expresion_en_el_orden_de_la_biblioteca(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``plot_network`` no maneja ``group_colors``: no se le pasan (S6.6)."""
+    """El anillo de expresión se pinta en el orden de niveles de la biblioteca (S2).
+
+    La biblioteca indexa ``color_y`` por nivel: si el backend mandara los
+    colores en otro orden, cada clase se pintaría con el color de otra.
+    """
+    import pythomics.visualizations as visualizaciones
+
+    from app import worker
+
+    figura, eje = _figura_de_matplotlib()
+    espia = _Espia((figura, eje))
+    monkeypatch.setattr(visualizaciones, "plot_circos", espia)
+
+    # Las clases del ajuste aparecen primero en "B"; la biblioteca las
+    # ordena alfabéticamente ("A" primero).
+    ajustado = _ajuste_de_prueba(None)
+    ajustado.classes = ["B", "A"]
+    ajustado.model.classes = np.array(["B", "A"])
+
+    worker._figura_circos(
+        ajustado, tmp_path / "circos.png", dpi=worker.DPI_FIGURA_POR_DEFECTO
+    )
+
+    # "A" es el primer nivel de la biblioteca: lleva el color de "A".
+    assert espia.llamadas[0]["kwargs"]["color_y"] == [
+        worker.COLORES_CLASES[1],
+        worker.COLORES_CLASES[0],
+    ]
+
+
+def test_la_red_no_recibe_colores_de_clase(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """La red colorea los nodos por bloque: no por clase (S6.6)."""
     import pythomics.visualizations as visualizaciones
 
     from app import worker
@@ -812,14 +849,16 @@ def test_la_red_de_relevancia_no_recibe_colores_de_clase(
 
     figura, eje = _figura_de_matplotlib()
     espia = _Espia((figura, eje))
-    monkeypatch.setattr(visualizaciones, "plot_network", espia)
+    monkeypatch.setattr(visualizaciones, "network", espia)
 
     worker._figura_network(
         ajustado, tmp_path / "network.png", dpi=worker.DPI_FIGURA_POR_DEFECTO
     )
 
+    argumentos = espia.llamadas[0]["kwargs"]
     assert len(espia.llamadas) == 1
-    assert "group_colors" not in espia.llamadas[0]["kwargs"]
+    assert "group_colors" not in argumentos
+    assert argumentos["node_colors"] == ["#ff0000"]
 
 
 def test_sin_paleta_el_loading_plot_no_cambia(

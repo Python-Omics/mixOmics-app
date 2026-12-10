@@ -1,9 +1,8 @@
 """El DIABLO nativo con la API que los plots del DIABLO esperan.
 
 El ``DIABLOWrapper`` (rpy2, deprecado) imitaba la API de sklearn: ``names_``,
-``loadings_``, ``X_dict_`` y ``transform()``. Los plots ``plot_biomarkers`` y
-``plot_network`` (este último, deprecado pero vigente) siguen leyendo esa API,
-y el ``BlockResult`` nativo **no** la tiene.
+``loadings_``, ``X_dict_`` y ``transform()``. El plot ``plot_biomarkers`` sigue
+leyendo esa API, y el ``BlockResult`` nativo **no** la tiene.
 
 Este adaptador se la da **delegando todo lo demás** al resultado nativo, así
 que los plots nuevos (el CIM y el círculo, que exigen un modelo de bloque) lo

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import sys
 from pathlib import Path
 from typing import Any
@@ -178,8 +179,12 @@ def test_el_modelo_recortado_deja_las_variables_mas_importantes() -> None:
     assert set(marcadores.index) == {"g0", "g2"}
 
 
-def test_el_modelo_recortado_antepone_el_bloque_a_las_variables_repetidas() -> None:
-    """Dos bloques con la misma variable no se pisan: se antepone el bloque."""
+def test_el_modelo_recortado_muestra_las_variables_tal_cual() -> None:
+    """Los nombres de las variables se muestran tal cual (S1).
+
+    La biblioteca hace únicos los identificadores por bloque: el prefijo
+    del backend era redundante y además se veía en la figura.
+    """
     from app import worker
 
     loadings = {"gene.csv": np.array([[0.9], [0.4]]), "lipid.csv": np.array([[0.8]])}
@@ -193,13 +198,126 @@ def test_el_modelo_recortado_antepone_el_bloque_a_las_variables_repetidas() -> N
     recortado = worker._modelo_recortado(modelo, 5, 1)
 
     assert recortado is not None
-    # La variable repetida se antepone con el nombre de su bloque en los
-    # dos bloques: el nombre queda inequívoco.
-    assert recortado.names_["gene.csv"] == ["gene.csv::TP53", "GAPDH"]
-    assert recortado.names_["lipid.csv"] == ["lipid.csv::TP53"]
+    # La variable repetida conserva su nombre en los dos bloques.
+    assert recortado.names_["gene.csv"] == ["TP53", "GAPDH"]
+    assert recortado.names_["lipid.csv"] == ["TP53"]
     # Los dataframes quedan con los mismos nombres que los loadings: la
     # biblioteca busca las columnas por nombre.
-    assert list(recortado.X_dict_["lipid.csv"].columns) == ["lipid.csv::TP53"]
+    assert list(recortado.X_dict_["lipid.csv"].columns) == ["TP53"]
+
+
+def test_los_niveles_de_clase_siguen_el_orden_de_la_biblioteca() -> None:
+    """Los niveles se calculan como los calcula la biblioteca (S2).
+
+    La biblioteca indexa ``color_y`` por nivel: si el backend los ordenara
+    distinto, los colores se correrían de clase.
+    """
+    from app import worker
+
+    categorias = pd.Categorical(["b", "a", "b"], categories=["b", "a"])
+
+    # Un ``pd.Categorical`` manda: sus categorías, en su orden.
+    assert worker._niveles_de_clase(categorias) == ["b", "a"]
+    # Sin categorías, mandan los valores distintos ordenados.
+    assert worker._niveles_de_clase(np.array(["b", "a", "b"])) == ["a", "b"]
+    assert worker._niveles_de_clase(None) == []
+
+
+def test_la_red_afloja_el_corte_hasta_que_hay_enlaces(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Si el corte estricto no deja enlaces, la red afloja el corte (S4).
+
+    Los cortes se prueban del más estricto al más laxo y el que se usó
+    queda escrito en el título de la figura.
+    """
+    import pythomics.visualizations as visualizaciones
+
+    from app import worker
+
+    matplotlib = pytest.importorskip("matplotlib")
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    figura, eje = plt.subplots()
+    intentos: list[dict[str, Any]] = []
+
+    def _red_falsa(modelo: Any, **kwargs: Any) -> Any:
+        intentos.append(kwargs)
+        if kwargs["cutoff"] > 0.3:
+            raise ValueError("ninguna correlación llega al corte")
+        return figura, eje
+
+    monkeypatch.setattr(visualizaciones, "network", _red_falsa)
+
+    modelo = _ModeloFalso(
+        {"gene.csv": np.array([[0.9], [0.4]])},
+        {"gene.csv": ["g1", "g2"]},
+        {"gene.csv": pd.DataFrame([[1.0, 2.0]], columns=["g1", "g2"])},
+    )
+    ajustado = worker._FittedDiablo(
+        model=modelo,
+        blocks=["gene.csv"],
+        variables={"gene.csv": ["g1", "g2"]},
+        classes=["wt"],
+        seed=42,
+        n_components=2,
+        design=[[0.0]],
+        keepX=None,
+    )
+
+    dibujada = worker._figura_network(
+        ajustado,
+        tmp_path / "network.png",
+        dpi=worker.DPI_FIGURA_POR_DEFECTO,
+    )
+
+    assert dibujada is not None
+    assert [intento["cutoff"] for intento in intentos] == [0.5, 0.4, 0.3]
+    assert intentos[-1]["title"] == "Relevance network (|r| >= 0.3)"
+
+
+def test_el_circulo_no_se_dibuja_con_un_solo_componente(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Con un solo componente el círculo no se dibuja, pero el job sigue (S3).
+
+    Es lo mismo que hace el sample plot del PCA con menos de dos
+    componentes: la ausencia queda avisada en el log del worker, no es un
+    fallo del trabajo.
+    """
+    from app import worker
+
+    modelo = _ModeloFalso(
+        {"gene.csv": np.array([[0.9], [0.4]])},
+        {"gene.csv": ["g1", "g2"]},
+        {"gene.csv": pd.DataFrame([[1.0, 2.0]], columns=["g1", "g2"])},
+    )
+    ajustado = worker._FittedDiablo(
+        model=modelo,
+        blocks=["gene.csv"],
+        variables={"gene.csv": ["g1", "g2"]},
+        classes=["wt"],
+        seed=42,
+        n_components=1,
+        design=[[0.0]],
+        keepX=None,
+    )
+
+    with caplog.at_level(logging.WARNING, logger=worker.__name__):
+        figura = worker._figura_circos(
+            ajustado,
+            tmp_path / "circos.png",
+            dpi=worker.DPI_FIGURA_POR_DEFECTO,
+        )
+
+    assert figura is None
+    assert not (tmp_path / "circos.png").exists()
+    assert any(
+        "componente" in registro.getMessage() for registro in caplog.records
+    ), [registro.getMessage() for registro in caplog.records]
 
 
 def test_el_modelo_recortado_usa_nombres_posicionales_si_faltan_nombres() -> None:

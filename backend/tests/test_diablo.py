@@ -525,12 +525,14 @@ def test_el_diablo_con_un_solo_componente_tambien_termina(
     assert job["result"]["n_components"] == 1
     assert len(job["result"]["scores"]["gene.csv"][0]) == 1
     # El círculo no se dibuja con un solo componente: la biblioteca necesita
-    # dos (es un plano).
+    # dos (es un plano). La red tampoco: solo usa los bloques con más de un
+    # componente.
     assert {figura["kind"] for figura in job["result"]["figures"]} == {
         "biomarkers",
         "heatmap",
-        "network",
     }
+    # Su ausencia es por diseño: no es un fallo del job.
+    assert not job["result"].get("warnings"), job["result"].get("warnings")
 
 
 def test_la_clase_se_toma_por_el_id_de_muestra_y_no_por_la_posicion(

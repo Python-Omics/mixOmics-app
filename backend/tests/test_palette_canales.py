@@ -94,7 +94,7 @@ class _ModeloFalso:
         self.Y_ = y if y is not None else np.array(["A", "B"])
         # Las clases por muestra (la biblioteca las usa para los
         # perfiles de expresión del círculo).
-        self.classes = y
+        self.classes = self.Y_
 
         self.ncomp = {
             bloque: np.asarray(matriz).shape[1]
@@ -518,16 +518,13 @@ def test_el_default_de_correlacion_es_el_de_la_biblioteca() -> None:
     """
     import inspect
 
-    from pythomics.visualizations import plot_circos, plot_network
+    from pythomics.visualizations import plot_circos
 
     from app import worker
 
     esperado = ("#CE671C", "#343434")
-    # El círculo renombró el argumento (`color_cor`); la red, que está
-    # deprecada, lo conserva (`link_colors`).
-    for funcion, argumento in ((plot_circos, "color_cor"), (plot_network, "link_colors")):
-        default = inspect.signature(funcion).parameters[argumento].default
-        assert tuple(default) == esperado
+    default = inspect.signature(plot_circos).parameters["color_cor"].default
+    assert tuple(default) == esperado
 
     assert worker.LINK_COLORS_POR_DEFECTO == esperado
 
@@ -622,7 +619,7 @@ def test_sin_colores_de_correlacion_las_figuras_no_los_reciben(
     figura, eje = _figura_de_matplotlib()
     espias = {
         "plot_circos": _Espia((figura, eje)),
-        "plot_network": _Espia((figura, eje)),
+        "network": _Espia((figura, eje)),
     }
     for nombre, espia in espias.items():
         monkeypatch.setattr(visualizaciones, nombre, espia)
@@ -637,7 +634,10 @@ def test_sin_colores_de_correlacion_las_figuras_no_los_reciben(
 
     for nombre, espia in espias.items():
         assert len(espia.llamadas) == 1, nombre
-        assert "link_colors" not in espia.llamadas[0]["kwargs"], nombre
+
+    # Ni el círculo ni la red reciben los colores de correlación.
+    assert "color_cor" not in espias["plot_circos"].llamadas[0]["kwargs"]
+    assert "colors" not in espias["network"].llamadas[0]["kwargs"]
 
     # La llamada es exactamente la de hoy.
     assert espias["plot_circos"].llamadas[0]["kwargs"] == {
@@ -645,12 +645,15 @@ def test_sin_colores_de_correlacion_las_figuras_no_los_reciben(
         "comp": (1, 2),
         # El círculo indexa los colores por posición del bloque.
         "color_blocks": [worker.COLORES_BLOQUES[0]],
+        # El anillo de expresión: un color por nivel de clase (S2).
+        "color_y": [worker.COLORES_CLASES[0], worker.COLORES_CLASES[1]],
+        "line": True,
         "title": "Circos plot",
     }
-    assert espias["plot_network"].llamadas[0]["kwargs"] == {
+    assert espias["network"].llamadas[0]["kwargs"] == {
         "cutoff": 0.5,
-        "components": (1, 2),
-        "block_colors": {"gene.csv": worker.COLORES_BLOQUES[0]},
+        "comp": (1, 2),
+        "node_colors": [worker.COLORES_BLOQUES[0]],
         "title": "Relevance network (|r| >= 0.5)",
         "figsize": (14, 9),
     }
@@ -671,7 +674,7 @@ def test_los_colores_de_correlacion_llegan_en_orden(
     figura, eje = _figura_de_matplotlib()
     espias = {
         "plot_circos": _Espia((figura, eje)),
-        "plot_network": _Espia((figura, eje)),
+        "network": _Espia((figura, eje)),
     }
     for nombre, espia in espias.items():
         monkeypatch.setattr(visualizaciones, nombre, espia)
@@ -685,29 +688,32 @@ def test_los_colores_de_correlacion_llegan_en_orden(
         ajustado, tmp_path / "network.png", dpi=worker.DPI_FIGURA_POR_DEFECTO
     )
 
-    # El círculo llama al argumento `color_cor` y la red (deprecada) al
-    # `link_colors`: cada una con su nombre.
-    argumentos = {"plot_circos": "color_cor", "plot_network": "link_colors"}
+    # El círculo llama al argumento `color_cor`; la red, al `colors`, que es
+    # una paleta: el primer color es el de las correlaciones negativas.
+    argumentos = {"plot_circos": "color_cor", "network": "colors"}
     for nombre, espia in espias.items():
         assert len(espia.llamadas) == 1, nombre
         clave = argumentos[nombre]
-        assert espia.llamadas[0]["kwargs"][clave] == tuple(
-            LINK_COLORS_DE_PRUEBA
-        ), nombre
+        colores = tuple(espia.llamadas[0]["kwargs"][clave])
+        if nombre == "network":
+            # La red ordena la paleta por el signo del enlace: el negativo
+            # va primero.
+            colores = (colores[1], colores[0])
+        assert colores == tuple(LINK_COLORS_DE_PRUEBA), nombre
 
 
-def test_la_red_de_relevancia_sigue_sin_recibir_colores_de_clase(
+def test_la_red_sigue_sin_recibir_colores_de_clase(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``plot_network`` no maneja ``group_colors``: no se le pasan (S6.6)."""
+    """La red colorea los nodos por bloque: no por clase (S6.6)."""
     import pythomics.visualizations as visualizaciones
 
     from app import worker
 
     figura, eje = _figura_de_matplotlib()
     espia = _Espia((figura, eje))
-    monkeypatch.setattr(visualizaciones, "plot_network", espia)
+    monkeypatch.setattr(visualizaciones, "network", espia)
 
     paleta = PaletteSpec(
         block_colors={"gene.csv": "#ff0000"},

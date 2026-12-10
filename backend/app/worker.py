@@ -182,7 +182,7 @@ CMAP_POR_DEFECTO_CIM = "Spectral_r"
 #: Colores de las correlaciones positiva y negativa cuando la receta no
 #: define otros (S13.3).
 #:
-#: Son los defaults de la biblioteca (``plot_circos`` y ``plot_network``):
+#: Son los defaults de la biblioteca (``plot_circos``):
 #: ``('#CE671C', '#343434')``. El default es apto para daltonismo (ΔE00
 #: 33.2 protan / 41.0 deutan / 38.7 tritan) y no se toca (S13.4).
 LINK_COLORS_POR_DEFECTO = ("#CE671C", "#343434")
@@ -2004,12 +2004,15 @@ def _figura_biomarkers(fitted: _FittedDiablo, ruta: Path, *, dpi: int) -> Figure
     )
 
 
-def _figura_circos(fitted: _FittedDiablo, ruta: Path, *, dpi: int) -> Figure:
+def _figura_circos(fitted: _FittedDiablo, ruta: Path, *, dpi: int) -> Figure | None:
     """Dibuja el círculo de correlaciones entre los bloques del DIABLO.
 
     El círculo usa la API de DIABLO/PLS de la biblioteca: los loadings, los
     nombres de las variables, las matrices de entrada y los variates del
     modelo. Por eso no sirve el sample plot del PCA.
+
+    El círculo es **bidimensional**: con un solo componente no se dibuja
+    (queda avisado en el log del worker) y el resultado no se pierde (S3).
 
     ``dpi`` es la resolución resuelta para la corrida (S1.1).
     """
@@ -2027,25 +2030,13 @@ def _figura_circos(fitted: _FittedDiablo, ruta: Path, *, dpi: int) -> Figure:
             detail={"reason": "visualizations_not_available"},
         ) from exc
 
-    colores = _colores_de_clases(fitted)
-
-    argumentos: dict[str, Any] = {
-        "cutoff": 0.5,
-        "comp": (1, max(1, min(2, fitted.n_components))),
-        # La biblioteca indexa los colores **por posición** del bloque, así
-        # que van como lista en el orden de los bloques (no como dict).
-        "color_blocks": [
-            _colores_de_bloques(fitted).get(bloque) for bloque in fitted.blocks
-        ],
-        # El círculo es por bloques: la biblioteca no colorea por clase.
-        "title": "Circos plot",
-    }
-
-    # Los colores de la correlación positiva y negativa: solo si la receta
-    # los define (S13.1). Sin ellos, la biblioteca usa sus defaults.
-    link_colors = _link_colors_de_la_paleta(fitted.palette)
-    if link_colors is not None:
-        argumentos["color_cor"] = link_colors
+    if fitted.n_components < 2:
+        logger.warning(
+            "El círculo de correlaciones es bidimensional: con %d componente(s) "
+            "no se genera la figura.",
+            fitted.n_components,
+        )
+        return None
 
     # El círculo se dibuja sobre el modelo recortado: con todas las
     # variables del modelo los nombres de los sectores se superponen y no
@@ -2058,6 +2049,34 @@ def _figura_circos(fitted: _FittedDiablo, ruta: Path, *, dpi: int) -> Figure:
     if modelo is None:
         logger.warning("El círculo no se dibuja: el modelo no devolvió loadings.")
         return None
+
+    colores_bloque = _colores_de_bloques(fitted)
+
+    argumentos: dict[str, Any] = {
+        "cutoff": 0.5,
+        "comp": (1, max(1, min(2, fitted.n_components))),
+        # La biblioteca indexa los colores **por posición** del bloque, así
+        # que van como lista en el orden de los bloques (no como dict).
+        "color_blocks": [
+            colores_bloque.get(
+                bloque, COLORES_BLOQUES[indice % len(COLORES_BLOQUES)]
+            )
+            for indice, bloque in enumerate(modelo.X_dict_)
+        ],
+        # El anillo de expresión: un color por nivel de clase, en el orden
+        # de niveles que usa la biblioteca (S2).
+        "color_y": _color_y_de_los_niveles(
+            modelo, _colores_de_clases(fitted)
+        ),
+        "line": True,
+        "title": "Circos plot",
+    }
+
+    # Los colores de la correlación positiva y negativa: solo si la receta
+    # los define (S13.1). Sin ellos, la biblioteca usa sus defaults.
+    link_colors = _link_colors_de_la_paleta(fitted.palette)
+    if link_colors is not None:
+        argumentos["color_cor"] = link_colors
 
     figura, _ = plot_circos(modelo, **argumentos)
 
@@ -2091,10 +2110,9 @@ class _ModeloRecortado:
     ``transform``) pero recortada a las variables con mayor |loading| de
     cada bloque: las que el modelo seleccionó.
 
-    Los nombres de variable se anteponen con el nombre del bloque cuando
-    dos bloques comparten una variable (un gen y su proteína, por ejemplo):
-    sin eso, la biblioteca renombra las columnas **después** de calcular
-    los colores por bloque y los colores quedan desalineados.
+    Los nombres de las variables se muestran tal cual: la biblioteca hace
+    únicos los identificadores por bloque y colorea el CIM por posición
+    (S1).
     """
 
     def __init__(
@@ -2163,27 +2181,15 @@ class _ModeloRecortado:
                 matriz[indices, :],
             )
 
-        # Nombres repetidos entre bloques: se antepone el bloque.
-        conteo: dict[str, int] = {}
-        for nombres, _ in seleccion.values():
-            for nombre in nombres:
-                conteo[nombre] = conteo.get(nombre, 0) + 1
-
         for bloque, (nombres, matriz) in seleccion.items():
-            renombrados = [
-                f"{bloque}::{nombre}" if conteo[nombre] > 1 else nombre
-                for nombre in nombres
-            ]
-            self.names_[bloque] = renombrados
+            self.names_[bloque] = list(nombres)
             self.loadings_[bloque] = matriz
-            self._seleccion[bloque] = (renombrados, matriz)
+            self._seleccion[bloque] = (list(nombres), matriz)
 
             marco = modelo.X_dict_.get(bloque)
             if marco is None:
                 continue
-            self.X_dict_[bloque] = marco[nombres].rename(
-                columns=dict(zip(nombres, renombrados))
-            )
+            self.X_dict_[bloque] = marco[nombres]
 
     @property
     def ncomp(self) -> dict[str, int]:
@@ -2279,6 +2285,41 @@ def _modelo_recortado(
 def _colores_de_clases(fitted: _FittedDiablo) -> dict[str, str]:
     """Un color por clase del análisis, para colorear filas o grupos."""
     return _resolver_colores_clase(fitted.classes, fitted.palette)
+
+
+def _niveles_de_clase(clases: Any) -> list[str]:
+    """Los niveles de clase, en el orden en que los usa la biblioteca.
+
+    La biblioteca indexa ``color_y`` por nivel: si el backend mandara los
+    colores en otro orden, cada clase se pintaría con el color de otra. El
+    orden es el de las categorías de un ``pd.Categorical`` y, cuando no hay
+    categorías, el alfabético de los valores distintos (S2).
+    """
+    if isinstance(clases, pd.Categorical):
+        return [str(valor) for valor in clases.categories]
+    if isinstance(clases, pd.Series) and isinstance(
+        clases.dtype, pd.CategoricalDtype
+    ):
+        return [str(valor) for valor in clases.cat.categories]
+    if clases is None:
+        return []
+    return sorted({str(valor) for valor in np.asarray(clases).ravel()})
+
+
+def _color_y_de_los_niveles(
+    modelo: Any,
+    colores_clase: dict[str, str],
+) -> list[str]:
+    """Un color por nivel de clase, en el orden de la biblioteca (S2).
+
+    La biblioteca exige que haya exactamente un color por nivel y los
+    indexa por posición: el color de un nivel tiene que ser el de su clase.
+    """
+    niveles = _niveles_de_clase(getattr(modelo, "classes", None))
+    return [
+        colores_clase.get(nivel, COLORES_CLASES[indice % len(COLORES_CLASES)])
+        for indice, nivel in enumerate(niveles)
+    ]
 
 
 def _colores_de_bloques(fitted: _FittedDiablo) -> dict[str, str]:
@@ -2610,12 +2651,12 @@ def _figura_heatmap(fitted: _FittedDiablo, ruta: Path, *, dpi: int) -> Figure | 
     )
 
 
-def _margen_para_leyendas(eje: Any) -> None:
-    """Abre un margen en el eje para que las leyendas no tapen los nodos.
+def _margen_para_la_red(eje: Any) -> None:
+    """Abre un margen en el eje para que los nodos no queden cortados.
 
-    La biblioteca de la red de relevancia pone las leyendas en las esquinas
-    del eje y los nodos ocupan toda la caja: sin margen, una leyenda queda
-    encima de un nodo.
+    La biblioteca dibuja los nodos con un tamaño fijo en puntos y los
+    nombres al lado: sin margen, el nodo del borde queda medio fuera del
+    dibujo.
     """
     x_min, x_max = eje.get_xlim()
     y_min, y_max = eje.get_ylim()
@@ -2629,8 +2670,8 @@ def _margen_para_leyendas(eje: Any) -> None:
 def _figura_network(fitted: _FittedDiablo, ruta: Path, *, dpi: int) -> Figure | None:
     """Dibuja la red de relevancia entre los bloques del DIABLO.
 
-    La red usa ``plot_network`` de la biblioteca: cruza las variables de
-    bloques distintos según su correlación con los variates, y descarta las
+    La red usa ``network`` de la biblioteca: cruza las variables de bloques
+    distintos según su correlación con los variates, y descarta las
     variables que no están conectadas con nadie.
 
     ``dpi`` es la resolución resuelta para la corrida (S1.1).
@@ -2648,14 +2689,21 @@ def _figura_network(fitted: _FittedDiablo, ruta: Path, *, dpi: int) -> Figure | 
 
         import matplotlib.pyplot as plt
 
-        from pythomics.visualizations import plot_network
+        from pythomics.visualizations import network
     except ImportError as exc:
         raise PythomicsError(
             ErrorCode.E_ANALYSIS_FAILED,
             detail={"reason": "visualizations_not_available"},
         ) from exc
 
-    colores = _colores_de_bloques(fitted)
+    if fitted.n_components < 2:
+        # La biblioteca solo usa los bloques con más de un componente.
+        logger.warning(
+            "La red de relevancia necesita dos componentes: con %d componente(s) "
+            "no se genera la figura.",
+            fitted.n_components,
+        )
+        return None
 
     modelo = _modelo_recortado(
         fitted.model,
@@ -2669,11 +2717,18 @@ def _figura_network(fitted: _FittedDiablo, ruta: Path, *, dpi: int) -> Figure | 
         )
         return None
 
+    colores = _colores_de_bloques(fitted)
+    # Un color por bloque: la biblioteca los usa para los nodos.
+    node_colors = [
+        colores.get(bloque, COLORES_BLOQUES[indice % len(COLORES_BLOQUES)])
+        for indice, bloque in enumerate(modelo.X_dict_)
+    ]
+
     for corte in CORTES_RELEVANCE:
         argumentos: dict[str, Any] = {
             "cutoff": corte,
-            "components": (1, max(1, min(2, fitted.n_components))),
-            "block_colors": colores,
+            "comp": (1, max(1, min(2, fitted.n_components))),
+            "node_colors": node_colors,
             "title": f"Relevance network (|r| >= {corte})",
             "figsize": (14, 9),
         }
@@ -2683,10 +2738,12 @@ def _figura_network(fitted: _FittedDiablo, ruta: Path, *, dpi: int) -> Figure | 
         # defaults.
         link_colors = _link_colors_de_la_paleta(fitted.palette)
         if link_colors is not None:
-            argumentos["link_colors"] = link_colors
+            # La red recibe una paleta y la ordena por el signo del
+            # enlace: el primer color es el de las correlaciones negativas.
+            argumentos["colors"] = (link_colors[1], link_colors[0])
 
         try:
-            figura, eje = plot_network(modelo, **argumentos)
+            figura, eje = network(modelo, **argumentos)
         except ValueError as exc:
             # La biblioteca lanza ValueError cuando ninguna correlación
             # llega al corte: se afloja y se vuelve a intentar.
@@ -2697,10 +2754,9 @@ def _figura_network(fitted: _FittedDiablo, ruta: Path, *, dpi: int) -> Figure | 
             )
             continue
 
-        # La biblioteca dibuja las leyendas en las esquinas del eje y los
-        # nodos llegan hasta el borde: se abre un margen para que una
-        # leyenda no tape un nodo.
-        _margen_para_leyendas(eje)
+        # Los nodos llegan hasta el borde: se abre un margen para que no
+        # queden cortados.
+        _margen_para_la_red(eje)
 
         try:
             _guardar_figura(figura, ruta, dpi)
@@ -2791,9 +2847,10 @@ def _figura_con_respaldo(
     ``None`` si la figura salió bien o si el aviso no se pudo construir).
 
     NOTA: acá **no** se avisan las figuras que faltan por diseño (el sample
-    plot del PCA con menos de dos componentes, el CIM sin variables): esas
-    ausencias son esperadas y un aviso sobre ellas enseña al usuario a
-    ignorar los avisos (S1.2.b, diferido a propósito).
+    plot del PCA con menos de dos componentes, el CIM sin variables, el
+    círculo y la red del DIABLO con un solo componente): esas ausencias son
+    esperadas y un aviso sobre ellas enseña al usuario a ignorar los avisos
+    (S1.2.b, diferido a propósito).
     """
     try:
         return dibujar(fitted, ruta, dpi=dpi), None
@@ -4347,9 +4404,10 @@ def _build_diablo_figures(
 
     Ninguna figura puede tumbar el job: si una falla (falta una
     dependencia, R devuelve un error, se queda sin memoria), se deja
-    aviso en el log y el trabajo sigue con las demás. El heatmap y la red
-    además pueden faltar sin error: cuando el modelo no tiene datos para
-    dibujarlos.
+    aviso en el log y el trabajo sigue con las demás. El heatmap, la red y
+    el círculo además pueden faltar sin error: cuando el modelo no tiene
+    datos para dibujarlos o cuando hay un solo componente (el círculo y la
+    red son bidimensionales).
 
     Devuelve las figuras que salieron y los avisos de las que no (S2.1):
     el aviso nombra la figura y el job sigue completo.

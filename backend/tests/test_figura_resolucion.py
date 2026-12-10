@@ -12,8 +12,8 @@ pantalla. Por eso las pruebas miran tres cosas:
 
 Las figuras del DIABLO se dibujan con un modelo **falso**: la biblioteca de
 figuras solo necesita la superficie del modelo (``names_``, ``loadings_``,
-``X_dict_``, ``Y_``, ``transform``, ``get_biomarkers`` y
-``get_expression_means``), así que estas pruebas no dependen de R.
+``X_dict_``, ``Y_``, ``transform`` y ``get_biomarkers``), así que estas
+pruebas no dependen de R.
 """
 
 from __future__ import annotations
@@ -542,26 +542,6 @@ class _ModeloDiabloFalso:
         )
         marcadores.index.name = "Variable"
         return marcadores
-
-    def get_expression_means(
-        self,
-        active_features: dict[str, Any],
-        groups: dict[str, str],
-    ) -> dict[str, dict[str, np.ndarray]]:
-        """Media de cada grupo por bloque (el anillo de expresión)."""
-        y = np.array(self.Y_)
-        medias: dict[str, dict[str, np.ndarray]] = {}
-
-        for bloque, datos in active_features.items():
-            medias[bloque] = {}
-            for grupo in groups:
-                mascara = y == grupo
-                if mascara.sum() > 0:
-                    medias[bloque][grupo] = datos["X"][mascara].mean(axis=0)
-                else:
-                    medias[bloque][grupo] = np.zeros(datos["X"].shape[1])
-
-        return medias
 
 
 def _modelo_diablo_falso() -> _ModeloDiabloFalso:
