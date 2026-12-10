@@ -6,6 +6,10 @@
  * renderer y qué se borra. Eso se prueba acá con un `safeStorage` simulado,
  * inyectando el módulo `electron` en la caché de Node.
  *
+ * El almacén tiene **dos modos**: con keyring del SO la clave se cifra y se
+ * persiste en disco; sin keyring la clave vive solo en la memoria del
+ * proceso (no se escribe nada) y se pierde al cerrar la app.
+ *
  * Lo que NO se prueba acá (y sí el smoke, en la máquina del usuario) es que
  * el keyring del sistema operativo esté disponible.
  */
@@ -117,12 +121,18 @@ test('el estado no devuelve la clave, solo si hay y cómo termina', () => {
     const store = new LlmKeyStore(directorio);
 
     const vacio = store.estado();
-    assert.deepEqual(vacio, { disponible: true, configurada: false, final: null });
+    assert.deepEqual(vacio, {
+      disponible: true,
+      configurada: false,
+      final: null,
+      persistida: false,
+    });
 
     store.set('sk-secreta-1234');
     const lleno = store.estado();
     assert.equal(lleno.configurada, true);
     assert.equal(lleno.final, '••••1234');
+    assert.equal(lleno.persistida, true);
     assert.equal(JSON.stringify(lleno).includes('secreta'), false);
   } finally {
     restaurar();
@@ -145,19 +155,52 @@ test('borrar deja el almacén vacío', () => {
   }
 });
 
-test('sin almacén del sistema no se guarda nada', () => {
+test('con almacén del sistema la clave se persiste cifrada', () => {
+  const { LlmKeyStore, directorio, restaurar } = cargarConCifradorFalso();
+  try {
+    const store = new LlmKeyStore(directorio);
+
+    const resultado = store.set('sk-secreta-1234');
+    assert.equal(resultado.ok, true);
+    assert.equal(resultado.persistida, true);
+    assert.equal(store.estado().persistida, true);
+    assert.equal(fs.existsSync(store.archivo), true);
+  } finally {
+    restaurar();
+  }
+});
+
+test('sin almacén del sistema la clave queda solo en memoria', () => {
   const { LlmKeyStore, cifrados, directorio, restaurar } = cargarConCifradorFalso({
     disponible: false,
   });
   try {
     const store = new LlmKeyStore(directorio);
 
+    // La clave se acepta: sin keyring no se puede cifrar ni guardar, pero
+    // el proveedor la necesita igual (S1).
     const resultado = store.set('sk-secreta-1234');
-    assert.equal(resultado.ok, false);
-    assert.match(resultado.error, /almacén de secretos/);
+    assert.equal(resultado.ok, true);
+    assert.equal(resultado.persistida, false);
+
+    // Y no se escribe nada en disco (S2).
     assert.equal(cifrados.length, 0);
     assert.equal(fs.existsSync(store.archivo), false);
+
+    // Pero la clave está: el proceso main la puede pegar en la cabecera.
+    assert.equal(store.get(), 'sk-secreta-1234');
+
+    const estado = store.estado();
+    assert.equal(estado.disponible, false);
+    assert.equal(estado.configurada, true);
+    assert.equal(estado.final, '••••1234');
+    assert.equal(estado.persistida, false);
+
+    // Y se puede borrar.
+    assert.equal(store.clear().ok, true);
     assert.equal(store.get(), null);
+    assert.equal(store.estado().configurada, false);
+    assert.equal(fs.existsSync(store.archivo), false);
   } finally {
     restaurar();
   }

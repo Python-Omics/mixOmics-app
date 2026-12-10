@@ -54,6 +54,28 @@ cerrado impide que una página web **lea** la API, pero no que le **escriba**:
 sin una segunda barrera, cualquier página abierta por el usuario podría hacer
 `POST /v1/archivos/` y subir o pisar archivos.
 
+### La clave del proveedor de LLM
+
+La clave del proveedor externo (OpenRouter, OpenAI, Groq) **nunca pasa por
+este backend**: viaja en la cabecera `X-Pythomics-LLM-Key` y el backend la
+usa para hablar con el proveedor. Sin esa cabecera, las rutas que lo
+necesitan responden `401` (`E_LLM_KEY_MISSING`).
+
+El **almacén de secretos del sistema operativo es opcional**. La app de
+escritorio la custodia así:
+
+- **Con almacén** (keyring del SO): la clave se cifra con `safeStorage` y se
+  guarda en el `userData` del usuario (modo `0600`).
+- **Sin almacén** (Linux sin `libsecret`, VM, contenedor, CI): la clave se
+  guarda **solo en la memoria del proceso principal**, no se escribe nada en
+  disco y se pierde al cerrar la app. El proveedor se puede usar igual: hay
+  que escribir la clave de nuevo en cada arranque.
+
+En los dos casos el backend ve exactamente lo mismo: la cabecera. La clave
+viaja **solo** por las 4 rutas que la necesitan (`/v1/llm/modelos`,
+`/v1/rag/chat`, `/v1/model_llm/` y `/v1/reporte/`) y **solo** si el backend
+es local (loopback): mandarla a un host remoto la expondría.
+
 ### Sobre de error
 
 Los errores de dominio se devuelven como código, nunca como mensaje traducido

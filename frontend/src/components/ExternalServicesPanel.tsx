@@ -19,8 +19,10 @@ import type {
  * proveedor, y el RAG necesita además el índice de embeddings.
  *
  * La API key nunca pasa por acá: el renderer la escribe, el proceso main la
- * cifra en el keyring del SO y desde entonces solo existe cifrada. Lo que
- * se muestra es si hay clave y cómo termina (RNF-S-1).
+ * cifra en el keyring del SO y desde entonces solo existe cifrada. Si el
+ * sistema no tiene almacén, la clave se queda solo en la memoria de la
+ * sesión (no se escribe en disco) y el panel avisa que es así. Lo que se
+ * muestra es si hay clave, cómo termina y si persiste (RNF-S-1).
  */
 
 /** El estado de una pieza, con su icono y su color. */
@@ -175,21 +177,22 @@ export function ExternalServicesPanel() {
     setModelos(res);
   };
 
-  /** Guarda la clave en el keyring del sistema (nunca en el backend). */
+  /** Guarda la clave (en el keyring del sistema, o solo en esta sesión). */
   const guardarClave = async () => {
     setOcupado(true);
     const res = await api.llmKeySet(textoClave);
     if (res.ok) {
       setTextoClave('');
-      setClave(await api.llmKeyStatus());
-      setMensaje({ estado: 'ok', texto: t('settings.ext.keySaved') });
-    } else {
+      const estado = await api.llmKeyStatus();
+      setClave(estado);
       setMensaje({
-        estado: 'error',
-        texto: clave?.disponible
-          ? t('settings.ext.keyFailed')
-          : t('settings.ext.keyringUnavailable'),
+        estado: 'ok',
+        texto: estado.persistida
+          ? t('settings.ext.keySaved')
+          : t('settings.ext.keyringSessionKey', { final: estado.final ?? '' }),
       });
+    } else {
+      setMensaje({ estado: 'error', texto: t('settings.ext.keyFailed') });
     }
     setOcupado(false);
   };
@@ -269,21 +272,19 @@ export function ExternalServicesPanel() {
         </p>
         <ul className="space-y-3">
           <Pieza
-            estado={
-              clave?.disponible
-                ? clave.configurada
-                  ? 'ok'
-                  : 'aviso'
-                : 'error'
-            }
+            estado={clave?.persistida ? 'ok' : 'aviso'}
             titulo={t('settings.ext.keyringLabel')}
           >
-            {!clave?.disponible ? (
-              t('settings.ext.keyringUnavailable')
-            ) : clave.configurada ? (
+            {!clave?.configurada ? (
+              clave?.disponible ? (
+                t('settings.ext.keyringEmpty')
+              ) : (
+                t('settings.ext.keyringUnavailable')
+              )
+            ) : clave.persistida ? (
               t('settings.ext.keyringConfigured', { final: clave.final ?? '' })
             ) : (
-              t('settings.ext.keyringEmpty')
+              t('settings.ext.keyringSessionKey', { final: clave.final ?? '' })
             )}
           </Pieza>
 
@@ -382,9 +383,11 @@ export function ExternalServicesPanel() {
           <p className="text-xs font-medium text-slate-700 mb-2">
             {t('settings.ext.keyHeading')}
           </p>
-          <p className="text-[11px] text-slate-500 leading-relaxed mb-3">
-            {t('settings.ext.keyHint')}
-          </p>
+          {clave?.disponible && (
+            <p className="text-[11px] text-slate-500 leading-relaxed mb-3">
+              {t('settings.ext.keyHint')}
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <input
               type="password"

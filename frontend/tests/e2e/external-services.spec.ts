@@ -120,6 +120,10 @@ test.describe('Configuración — Servicios externos', () => {
         { exact: true },
       ),
     ).toBeVisible();
+    // Con almacén, el hint de "se guarda cifrada" es cierto y se muestra.
+    await expect(
+      dialog.getByText(es['settings.ext.keyHint'], { exact: true }),
+    ).toBeVisible();
   });
 
   test('prueba la conexión y guarda el modelo', async ({ page }) => {
@@ -140,5 +144,60 @@ test.describe('Configuración — Servicios externos', () => {
     await expect(mensaje(dialog, es['settings.ext.modelSaved'])).toHaveText(
       es['settings.ext.modelSaved'],
     );
+  });
+});
+
+/**
+ * La máquina sin almacén de secretos del sistema operativo.
+ *
+ * Sin keyring la clave no se puede cifrar ni guardar, pero el proveedor la
+ * necesita igual: la clave queda solo en la memoria de la sesión y se
+ * pierde al cerrar la app. La fila del keyring avisa (no es un error) y el
+ * aviso lleva icono, no solo color (WCAG 1.4.1).
+ */
+test.describe('Configuración — Servicios externos sin almacén del sistema', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(installApiMock, {
+      llmProveedor: 'openrouter',
+      llmModels: ['qwen2.5:1.5b', 'llama3.1:8b'],
+      llmModelo: 'llama3.1:8b',
+      llmKeyDisponible: false,
+    });
+    await page.goto('/');
+  });
+
+  test('avisa que la clave es de esta sesión y la guarda igual', async ({
+    page,
+  }) => {
+    const dialog = await abrirServiciosExternos(page);
+
+    const fila = dialog
+      .locator('li')
+      .filter({ hasText: es['settings.ext.keyringLabel'] });
+    await expect(fila.locator('svg.text-sem-warning')).toHaveCount(1);
+    await expect(fila.locator('svg.text-sem-error')).toHaveCount(0);
+    await expect(
+      fila.getByText(es['settings.ext.keyringUnavailable'], { exact: true }),
+    ).toBeVisible();
+    // El hint de "se guarda cifrada" sería falso acá: no se oculta solo el
+    // texto, también el aviso de que la clave persiste.
+    await expect(
+      dialog.getByText(es['settings.ext.keyHint'], { exact: true }),
+    ).toHaveCount(0);
+
+    // La clave se guarda igual: sin almacén, vive solo en esta sesión.
+    await campoClave(dialog).fill('sk-test-1234');
+    await dialog.getByRole('button', { name: es['settings.ext.keySave'] }).click();
+
+    await expect(
+      dialog
+        .locator('li')
+        .getByText(msg('settings.ext.keyringSessionKey', { final: FINAL_CLAVE }), {
+          exact: true,
+        }),
+    ).toBeVisible();
+    await expect(
+      mensaje(dialog, msg('settings.ext.keyringSessionKey', { final: FINAL_CLAVE })),
+    ).toBeVisible();
   });
 });

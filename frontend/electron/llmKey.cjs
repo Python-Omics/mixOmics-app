@@ -9,7 +9,12 @@
  * El almacén es el keyring del sistema operativo (RNF-S-1):
  * `safeStorage` de Electron cifra con el secreto del SO (libsecret en Linux,
  * Keychain en macOS, DPAPI en Windows). El resultado cifrado se guarda en un
- * archivo del `userData`; sin cifrado disponible, no se guarda nada.
+ * archivo del `userData`.
+ *
+ * Sin almacén disponible la clave **no se escribe en disco**: queda solo en
+ * la memoria de este proceso y se pierde al cerrar la app. Es una
+ * degradación explícita: el proveedor se puede usar igual, pero la clave hay
+ * que escribirla de nuevo en cada arranque.
  */
 
 const { app, safeStorage } = require('electron');
@@ -26,6 +31,11 @@ class LlmKeyStore {
    */
   constructor(directorio) {
     this._directorio = directorio || null;
+    /**
+     * Clave solo en memoria, para cuando el SO no tiene almacén de
+     * secretos: se usa igual, pero no se escribe en disco.
+     */
+    this._claveMemoria = null;
   }
 
   /** El directorio donde vive el archivo cifrado. */
@@ -48,27 +58,32 @@ class LlmKeyStore {
   }
 
   /**
-   * Guarda la clave cifrada.
+   * Guarda la clave.
+   *
+   * Con almacén del SO: cifrada y persistida en el `userData` (0600).
+   * Sin almacén: solo en memoria, sin escribir nada en disco.
    *
    * @param {string} clave Texto plano de la clave del proveedor.
-   * @returns {{ok: boolean, error?: string}}
+   * @returns {{ok: boolean, persistida?: boolean, error?: string}}
    */
   set(clave) {
     if (typeof clave !== 'string' || clave.trim() === '') {
       return { ok: false, error: 'clave vacía' };
     }
+    const limpia = clave.trim();
     if (!this.disponible) {
-      return {
-        ok: false,
-        error: 'el sistema operativo no tiene un almacén de secretos disponible',
-      };
+      // Sin cifrador no hay archivo: la clave se queda en la memoria del
+      // proceso y se pierde al cerrar la app (nunca en texto plano en disco).
+      this._claveMemoria = limpia;
+      return { ok: true, persistida: false };
     }
     try {
-      const cifrado = safeStorage.encryptString(clave.trim());
+      const cifrado = safeStorage.encryptString(limpia);
       fs.mkdirSync(this.directorio, { recursive: true });
       // 0600: solo el usuario que corre la app puede leerlo.
       fs.writeFileSync(this.archivo, cifrado, { mode: 0o600 });
-      return { ok: true };
+      this._claveMemoria = null;
+      return { ok: true, persistida: true };
     } catch (err) {
       return { ok: false, error: err.message };
     }
@@ -81,7 +96,7 @@ class LlmKeyStore {
    * @returns {string|null}
    */
   get() {
-    if (!this.disponible) return null;
+    if (!this.disponible) return this._claveMemoria;
     try {
       if (!fs.existsSync(this.archivo)) return null;
       const cifrado = fs.readFileSync(this.archivo);
@@ -92,8 +107,9 @@ class LlmKeyStore {
     }
   }
 
-  /** Borra la clave guardada. */
+  /** Borra la clave guardada: el archivo y la de memoria. */
   clear() {
+    this._claveMemoria = null;
     try {
       if (fs.existsSync(this.archivo)) fs.unlinkSync(this.archivo);
       return { ok: true };
@@ -105,7 +121,7 @@ class LlmKeyStore {
   /**
    * Estado para el renderer: nunca la clave, solo si hay y cómo termina.
    *
-   * @returns {{disponible: boolean, configurada: boolean, final: string|null}}
+   * @returns {{disponible: boolean, configurada: boolean, final: string|null, persistida: boolean}}
    */
   estado() {
     const clave = this.get();
@@ -113,6 +129,9 @@ class LlmKeyStore {
       disponible: this.disponible,
       configurada: Boolean(clave),
       final: clave ? enmascarar(clave) : null,
+      // Solo es persistida si viene del archivo cifrado: sin almacén del SO
+      // la clave es de esta sesión.
+      persistida: Boolean(clave) && this.disponible,
     };
   }
 }

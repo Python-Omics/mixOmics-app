@@ -963,7 +963,8 @@ export interface RagEstado {
  * Estado de la clave del proveedor de LLM.
  *
  * La clave **nunca** viaja al renderer: el proceso main la tiene cifrada en
- * el keyring del SO y solo informa si está configurada y cómo termina.
+ * el keyring del SO (o, si el sistema no tiene almacén, solo en la memoria de
+ * la sesión) y solo informa si está configurada y cómo termina.
  */
 export interface LlmKeyStatus {
   /** Si el sistema operativo tiene un almacén de secretos utilizable. */
@@ -972,6 +973,13 @@ export interface LlmKeyStatus {
   configurada: boolean;
   /** Los últimos cuatro caracteres de la clave, o `null` si no hay. */
   final: string | null;
+  /**
+   * Si la clave viene del archivo cifrado del sistema operativo.
+   *
+   * Sin almacén (`disponible === false`) la clave vive solo en la memoria de
+   * la sesión: se pierde al cerrar la app.
+   */
+  persistida: boolean;
 }
 
 /** Respuesta de un canal de la custodia de la clave. */

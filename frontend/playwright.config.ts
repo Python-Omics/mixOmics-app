@@ -134,6 +134,14 @@ export type InstallApiMockOptions = {
   llmProveedor?: string;
   llmModelo?: string | null;
   /**
+   * Si el sistema operativo tiene un almacén de secretos utilizable.
+   *
+   * Por defecto `true`: con almacén, la clave se guarda cifrada y se
+   * persiste. Con `false` se simula la máquina sin keyring, donde la clave
+   * solo vive en la memoria de la sesión (y no se persiste).
+   */
+  llmKeyDisponible?: boolean;
+  /**
    * Cuerpo con el que se guarda la configuración del proveedor.
    */
   llmConfigBody?: Record<string, unknown>;
@@ -419,6 +427,13 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
    * "sin clave" y el round trip no se podría comprobar.
    */
   let claveGuardada = false;
+  /**
+   * Si el sistema tiene almacén de secretos (keyring del SO).
+   *
+   * Sin él, la clave del proveedor no se persiste: vive en la memoria de
+   * la sesión, como en el almacén real.
+   */
+  const llmKeyDisponible = options.llmKeyDisponible !== false;
 
   /**
    * IDs de muestra de un bloque simulado.
@@ -897,11 +912,14 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
     llmKey: {
       status: () =>
         Promise.resolve({
-          disponible: true,
+          disponible: llmKeyDisponible,
           configurada: claveGuardada,
           // El "final" es lo único que sale de la clave, como en el almacén
           // real (RNF-S-1).
           final: claveGuardada ? '••••1234' : null,
+          // Sin almacén del SO la clave no se persiste: se pierde al
+          // cerrar la app.
+          persistida: llmKeyDisponible && claveGuardada,
         }),
       // No se registra en `calls`: ahí solo van llamadas HTTP y ese array se
       // recorre buscando por `path`.
