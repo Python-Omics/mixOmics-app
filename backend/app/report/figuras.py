@@ -95,6 +95,23 @@ MODELOS: dict[str, ModeloReporte] = {
     "sPCA": ModeloReporte("sPCA", False, FIGURAS_POR_BLOQUE),
     "iPCA": ModeloReporte("iPCA", False, FIGURAS_POR_BLOQUE),
     "siPCA": ModeloReporte("siPCA", False, FIGURAS_POR_BLOQUE),
+    # El RCC: no es supervisado y su ajuste es uno solo (X contra Y), así
+    # que el sample plot y el círculo son una figura cada uno (con los dos
+    # paneles adentro) y no una por bloque. Las dos figuras propias del
+    # rCCA (el barplot de las correlaciones canónicas y el arrow plot)
+    # entran con su rótulo del catálogo de rótulos del reporte.
+    "RCC": ModeloReporte(
+        "RCC",
+        False,
+        (
+            FiguraClave("pca", SECCION_RESUMEN, "figura_pca"),
+            FiguraClave("variables", SECCION_RESUMEN, "figura_variables"),
+            FiguraClave(
+                "correlations", SECCION_RESUMEN, "figura_correlations"
+            ),
+            FiguraClave("arrow", SECCION_RESUMEN, "figura_arrow"),
+        ),
+    ),
     "sPLS-DA": ModeloReporte(
         "sPLS-DA",
         True,

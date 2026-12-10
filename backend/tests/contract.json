@@ -237,6 +237,24 @@
       }
     },
     {
+      "name": "runModelRcc",
+      "descripcion": "Encola un RCC (correlacion canonica regularizada) entre dos bloques de variables. No es supervisado: no lleva variable de clase.",
+      "method": "POST",
+      "path": "/v1/model/",
+      "status": 202,
+      "body": {
+        "dataset_id": "$dataset_id",
+        "model_type": "RCC",
+        "n_components": 2,
+        "seed": "$seed",
+        "x_block": "nutrimouse_gene.csv",
+        "y_block": "nutrimouse_lipid.csv",
+        "method": "ridge",
+        "lambda1": 0.1,
+        "lambda2": 0.1
+      }
+    },
+    {
       "name": "runReport",
       "descripcion": "Encola el reporte PDF de un analisis ya terminado. La parte determinista no necesita el stack RAG; la narrativa del LLM es opcional y va apagada por defecto (S13).",
       "method": "POST",
@@ -705,6 +723,11 @@
           "key_pattern": "^[^|]+\\|[^|]+$"
         },
         {
+          "path": "result.canonical_correlations",
+          "kind": "array",
+          "nullable": true
+        },
+        {
           "path": "result.figures",
           "kind": "array"
         },
@@ -722,7 +745,9 @@
             "circos",
             "heatmap",
             "network",
-            "variables"
+            "variables",
+            "correlations",
+            "arrow"
           ]
         },
         {

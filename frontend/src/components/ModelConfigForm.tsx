@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { PaletteEditor } from './PaletteEditor';
 import { buildKeepXSelection } from '../lib/api';
 import { useProject } from '../lib/project-state';
@@ -7,6 +7,7 @@ import type {
   BlockRef,
   KeepXValues,
   PaletteSpec,
+  RccMethod,
 } from '../lib/types';
 import { useTranslate } from '../i18n';
 import { WarningIcon } from './icons';
@@ -50,19 +51,34 @@ type Props = {
  * cómo se renderiza; al sumar un modelo nuevo alcanza con registrar sus
  * parámetros acá, sin cambiar el formulario completo.
  */
-type ParameterDef = {
-  kind: 'keepX';
-  labelKey: MessageKey;
-  helpKey: MessageKey;
-  /**
-   * El modelo se ajusta sobre un solo bloque de variables.
-   *
-   * El control muestra solo el primero: es el único que usa el backend.
-   */
-  singleBlock?: boolean;
-  /** Aviso para cuando la receta tiene más de un bloque de variables. */
-  multiBlockWarningKey?: MessageKey;
-};
+type ParameterDef =
+  | {
+      kind: 'keepX';
+      labelKey: MessageKey;
+      helpKey: MessageKey;
+      /**
+       * El modelo se ajusta sobre un solo bloque de variables.
+       *
+       * El control muestra solo el primero: es el único que usa el backend.
+       */
+      singleBlock?: boolean;
+      /** Aviso para cuando la receta tiene más de un bloque de variables. */
+      multiBlockWarningKey?: MessageKey;
+    }
+  | {
+      /**
+       * Los dos bloques del RCC (S2) y su regularización (S3).
+       *
+       * Es un control propio: el RCC no tiene `keepX` y el backend exige
+       * dos bloques de variables distintos.
+       */
+      kind: 'rcc';
+      labelKey: MessageKey;
+      helpKey: MessageKey;
+      xBlockLabelKey: MessageKey;
+      yBlockLabelKey: MessageKey;
+      methodLabelKey: MessageKey;
+    };
 
 const MODEL_PARAMETERS: Record<BackendModelType, ParameterDef[]> = {
   PCA: [],
@@ -101,6 +117,18 @@ const MODEL_PARAMETERS: Record<BackendModelType, ParameterDef[]> = {
       kind: 'keepX',
       labelKey: 'model.keepXLabel',
       helpKey: 'model.keepXHelp',
+    },
+  ],
+  // El RCC no selecciona variables: no muestra el control de keepX. Lo que
+  // pide son los dos bloques (X e Y) y la regularización.
+  RCC: [
+    {
+      kind: 'rcc',
+      labelKey: 'model.rccLabel',
+      helpKey: 'model.rccHelp',
+      xBlockLabelKey: 'model.rccXBlockLabel',
+      yBlockLabelKey: 'model.rccYBlockLabel',
+      methodLabelKey: 'model.rccMethodLabel',
     },
   ],
 };
@@ -152,6 +180,12 @@ const MODEL_OPTIONS: Array<{
     value: 'siPCA',
     label: 'siPCA',
     descriptionKey: 'model.descSipca',
+    requiresClasses: false,
+  },
+  {
+    value: 'RCC',
+    label: 'RCC',
+    descriptionKey: 'model.descRcc',
     requiresClasses: false,
   },
 ];
@@ -278,6 +312,118 @@ function KeepXParameter({
   );
 }
 
+type RccParameterProps = {
+  definition: Extract<ParameterDef, { kind: 'rcc' }>;
+  blocks: BlockRef[];
+  /** Bloque X elegido. */
+  xBlock: string;
+  /** Bloque Y elegido. */
+  yBlock: string;
+  /** Regularización elegida. */
+  method: RccMethod;
+  /** Cambia los dos bloques (o uno de los dos). */
+  onChangeBlocks: (xBlock: string, yBlock: string) => void;
+  /** Cambia la regularización. */
+  onChangeMethod: (method: RccMethod) => void;
+};
+
+/**
+ * Control de los dos bloques del RCC y de su regularización.
+ *
+ * El RCC relaciona dos bloques de variables: uno es X y el otro es Y, y
+ * tienen que ser distintos. Solo se ofrecen los bloques de variables
+ * (nunca el de metadatos).
+ */
+function RccParameter({
+  definition,
+  blocks,
+  xBlock,
+  yBlock,
+  method,
+  onChangeBlocks,
+  onChangeMethod,
+}: RccParameterProps) {
+  const t = useTranslate();
+  const helpId = 'model-rcc-help';
+  const variableBlocks = blocks.filter((block) => block.role === 'block');
+  const suficientes = variableBlocks.length >= 2;
+
+  return (
+    <fieldset className="space-y-3" aria-describedby={helpId}>
+      <legend className="label">{t(definition.labelKey)}</legend>
+      <p id={helpId} className="text-xs text-slate-500">
+        {t(definition.helpKey)}
+      </p>
+
+      {!suficientes && (
+        <p
+          role="status"
+          className="text-sm text-sem-warning bg-sem-warning-bg border border-sem-warning-border rounded px-3 py-2"
+        >
+          <span className="inline-flex items-start gap-2">
+            <WarningIcon className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{t('model.rccNeedsTwoBlocks')}</span>
+          </span>
+        </p>
+      )}
+
+      <div className="grid grid-cols-2 gap-4">
+        <div>
+          <label htmlFor="rcc_x_block" className="label">
+            {t(definition.xBlockLabelKey)}
+          </label>
+          <select
+            id="rcc_x_block"
+            className="input"
+            value={xBlock}
+            onChange={(event) => onChangeBlocks(event.target.value, yBlock)}
+          >
+            {variableBlocks.map((block) => (
+              <option key={block.name} value={block.name}>
+                {block.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="rcc_y_block" className="label">
+            {t(definition.yBlockLabelKey)}
+          </label>
+          <select
+            id="rcc_y_block"
+            className="input"
+            value={yBlock}
+            onChange={(event) => onChangeBlocks(xBlock, event.target.value)}
+          >
+            {variableBlocks.map((block) => (
+              <option key={block.name} value={block.name}>
+                {block.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="max-w-xs">
+        <label htmlFor="rcc_method" className="label">
+          {t(definition.methodLabelKey)}
+        </label>
+        <select
+          id="rcc_method"
+          className="input"
+          value={method}
+          onChange={(event) =>
+            onChangeMethod(event.target.value as RccMethod)
+          }
+        >
+          <option value="ridge">{t('model.rccMethodRidge')}</option>
+          <option value="shrinkage">{t('model.rccMethodShrinkage')}</option>
+        </select>
+      </div>
+    </fieldset>
+  );
+}
+
 /**
  * Form de configuración de modelo. Maneja su propia validación (los inputs)
  * y sincroniza con el estado global del proyecto.
@@ -332,6 +478,46 @@ export function ModelConfigForm({
     cfg.n_components,
   );
 
+  /**
+   * Los bloques de variables de la receta: los unicos que el RCC puede
+   * relacionar (nunca el de metadatos).
+   */
+  const bloquesVariables = useMemo(
+    () => blocks.filter((block) => block.role === 'block'),
+    [blocks],
+  );
+
+  /**
+   * El RCC necesita dos bloques de variables **distintos**: sin eso no se
+   * puede configurar (S2).
+   */
+  const rccBloquesOk =
+    modelo !== 'RCC' ||
+    (bloquesVariables.length >= 2 &&
+      cfg.x_block !== '' &&
+      cfg.y_block !== '' &&
+      cfg.x_block !== cfg.y_block);
+
+  /**
+   * Los dos bloques del RCC se eligen solos: el primero y el segundo de la
+   * receta. Si el estado todavia no tiene (o tiene bloques que ya no
+   * existen), se corrigen.
+   *
+   * Dos bloques iguales NO se corrigen: el usuario puede elegirlos y el
+   * formulario les dice que no sirven (S2).
+   */
+  useEffect(() => {
+    if (modelo !== 'RCC' || bloquesVariables.length < 2) return;
+    const nombres = bloquesVariables.map((bloque) => bloque.name);
+    const x = nombres.includes(cfg.x_block) ? cfg.x_block : nombres[0];
+    const y = nombres.includes(cfg.y_block)
+      ? cfg.y_block
+      : (nombres.find((nombre) => nombre !== x) ?? nombres[1]);
+    if (x !== cfg.x_block || y !== cfg.y_block) {
+      setModelConfig({ x_block: x, y_block: y });
+    }
+  }, [modelo, bloquesVariables, cfg.x_block, cfg.y_block, setModelConfig]);
+
   const isValid =
     cfg.n_components >= 1 &&
     cfg.n_components <= 10 &&
@@ -339,6 +525,7 @@ export function ModelConfigForm({
     // El PCA y el iPCA no muestran el control de keepX: no hay nada que
     // validar de la selección de variables.
     (modelo === 'PCA' || modelo === 'iPCA' || keepXSelection.valid) &&
+    rccBloquesOk &&
     paletaValida;
 
   /** Actualiza un input y acota su valor al número de variables del bloque. */
@@ -425,7 +612,18 @@ export function ModelConfigForm({
             />
           );
         }
-        return null;
+        return (
+          <RccParameter
+            key={parameter.kind}
+            definition={parameter}
+            blocks={blocks}
+            xBlock={cfg.x_block}
+            yBlock={cfg.y_block}
+            method={cfg.rcc_method}
+            onChangeBlocks={(x, y) => setModelConfig({ x_block: x, y_block: y })}
+            onChangeMethod={(method) => setModelConfig({ rcc_method: method })}
+          />
+        );
       })}
 
       {/*
@@ -461,6 +659,9 @@ export function ModelConfigForm({
                 : ''}
               {requiereClase && !supervisedAvailable
                 ? t('model.invalidNoTarget')
+                : ''}
+              {modelo === 'RCC' && !rccBloquesOk
+                ? `${t('model.invalidRccBlocks')} `
                 : ''}
             </span>
           </span>

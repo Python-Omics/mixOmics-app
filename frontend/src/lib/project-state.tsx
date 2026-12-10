@@ -108,6 +108,11 @@ const defaultConfig: ModelConfig = {
   n_components: 2,
   keepXValues: {},
   filename: '',
+  // El RCC se configura con los dos bloques: los elige el formulario
+  // cuando el modelo es el RCC (S2).
+  x_block: '',
+  y_block: '',
+  rcc_method: 'ridge',
 };
 
 /**

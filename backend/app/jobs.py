@@ -71,6 +71,9 @@ REPORT_FILENAME = "report.json"
 KIND_ANALYSIS = "analysis"
 KIND_REPORT = "report"
 
+#: El RCC: el único modelo que viaja con dos bloques y su regularización.
+MODELO_RCC = "RCC"
+
 #: Nombre del PDF del reporte: uno por job de análisis, y se reescribe.
 REPORTE_PDF_NAME = "reporte.pdf"
 
@@ -261,6 +264,25 @@ class JobManager:
             if dataset.alignment is not None
             else None
         )
+        modelo_spec: dict[str, Any] = {
+            "model_type": model.model_type,
+            "n_components": model.n_components,
+            "keepX": model.keepX,
+            "design": model.design,
+            "seed": model.seed,
+        }
+        if model.model_type == MODELO_RCC:
+            # El RCC es el único modelo con dos bloques y su regularización:
+            # los demás no los usan y el spec no los lleva.
+            modelo_spec.update(
+                {
+                    "x_block": model.x_block,
+                    "y_block": model.y_block,
+                    "method": model.method,
+                    "lambda1": model.lambda1,
+                    "lambda2": model.lambda2,
+                }
+            )
         spec = {
             "kind": KIND_ANALYSIS,
             "job_id": job_id,
@@ -268,13 +290,7 @@ class JobManager:
             "blocks": [block.model_dump(mode="json") for block in dataset.blocks],
             "alignment": alignment,
             "target": target.model_dump(mode="json") if target is not None else None,
-            "model": {
-                "model_type": model.model_type,
-                "n_components": model.n_components,
-                "keepX": model.keepX,
-                "design": model.design,
-                "seed": model.seed,
-            },
+            "model": modelo_spec,
             "paths": {
                 "spec": str(paths.spec),
                 "progress": str(paths.progress),

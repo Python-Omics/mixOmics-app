@@ -34,7 +34,7 @@ import os
 import re
 import secrets
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -99,6 +99,9 @@ MODELO_SPCA = "sPCA"
 MODELO_IPCA = "iPCA"
 MODELO_SIPCA = "siPCA"
 
+#: El RCC: la correlación canónica regularizada entre dos bloques.
+MODELO_RCC = "RCC"
+
 #: Parámetros del ajuste de la familia iPCA: los defaults de la biblioteca,
 #: que son los de R (``mixOmics::ipca``). La app no los expone: los declara
 #: en la provenance para que el análisis sea reproducible.
@@ -111,6 +114,20 @@ IPCA_TOL = 1e-4
 NOMBRE_FIGURA_SCORES = "scores"
 NOMBRE_FIGURA_VARIABLES = "variables"
 NOMBRE_FIGURA_BIOMARKERS = "biomarkers"
+
+#: Nombre de la figura con el barplot de las correlaciones canónicas (RCC).
+NOMBRE_FIGURA_CORRELATIONS = "canonical_correlations"
+
+#: Nombre de la figura con el arrow plot entre los dos bloques (RCC).
+NOMBRE_FIGURA_ARROW = "arrow"
+
+#: Cuántas variables por bloque y componente entran en los biomarcadores
+#: del RCC.
+#:
+#: El RCC no selecciona variables (no hay ``keepX``): los biomarcadores son
+#: las de mayor |loading| de cada bloque, y por eso hay que limitar
+#: cuantas se listan.
+BIOMARCADORES_RCC_POR_COMPONENTE = 5
 
 #: Nombre de la figura con el círculo de correlaciones (DIABLO).
 NOMBRE_FIGURA_CIRCOS = "circos"
@@ -309,6 +326,31 @@ class _FittedIpca:
     max_iter: int
     tol: float
     sparse: bool
+
+
+@dataclass(slots=True)
+class _FittedRcc:
+    """Ajuste RCC entre dos bloques de variables.
+
+    ``model`` es el ``RCCResult`` de la biblioteca: expone las
+    correlaciones canónicas (``cor``), los loadings (``xcoef`` e
+    ``ycoef``), los variates (``variates_x`` y ``variates_y``), la
+    proporción de varianza por bloque (``prop_expl_var``) y los nombres.
+
+    ``lambda1`` y ``lambda2`` son los **efectivos**: con 'shrinkage' los
+    estima la biblioteca y no son los que se pidieron.
+    """
+
+    model: Any
+    x_block: str
+    y_block: str
+    x_variables: list[str]
+    y_variables: list[str]
+    seed: int
+    n_components: int
+    method: str
+    lambda1: float
+    lambda2: float
 
 
 @dataclass(slots=True)
@@ -3258,6 +3300,231 @@ def _resultado_ipca(
     )
 
 
+def _matriz_con_ids(bloque: _LoadedBlock) -> pd.DataFrame:
+    """La matriz numérica del bloque, con los ids de muestra en el índice.
+
+    La biblioteca toma del DataFrame los nombres de las columnas y los ids
+    de las muestras del índice: sin el índice puesto, los variates salen
+    sin nombre y las figuras no pueden rotular las muestras.
+    """
+    indexado = bloque.frame.set_index(bloque.id_column, drop=False)
+    return indexado[bloque.numeric_columns].astype(float)
+
+
+def _fit_rcc(
+    bloques: list[_LoadedBlock],
+    *,
+    n_components: int,
+    x_block: str,
+    y_block: str,
+    method: str,
+    lambda1: float,
+    lambda2: float,
+    seed: int | None,
+) -> _FittedRcc:
+    """Ajusta el RCC entre dos bloques de variables.
+
+    El ajuste es **uno solo**: el RCC relaciona X contra Y (a diferencia del
+    sPCA y el iPCA, que ajustan uno por bloque).
+
+    La importación es local: el proceso de la API nunca carga la librería.
+    """
+    try:
+        from pythomics.models import rcc
+    except ImportError as exc:
+        raise PythomicsError(
+            ErrorCode.E_ANALYSIS_FAILED,
+            detail={"reason": "pythomics_models_not_available"},
+        ) from exc
+
+    por_nombre = {bloque.reference.name: bloque for bloque in bloques}
+    bloque_x = por_nombre.get(x_block)
+    bloque_y = por_nombre.get(y_block)
+
+    if bloque_x is None or bloque_y is None:
+        raise PythomicsError(
+            ErrorCode.E_RCC_BLOCKS_INVALID,
+            detail={
+                "reason": "rcc_unknown_block",
+                "block": x_block if bloque_x is None else y_block,
+                "x_block": x_block,
+                "y_block": y_block,
+            },
+        )
+
+    if x_block == y_block:
+        raise PythomicsError(
+            ErrorCode.E_RCC_BLOCKS_INVALID,
+            detail={
+                "reason": "rcc_same_block",
+                "x_block": x_block,
+                "y_block": y_block,
+            },
+        )
+
+    for bloque in (bloque_x, bloque_y):
+        if not bloque.numeric_columns:
+            raise PythomicsError(
+                ErrorCode.E_NOT_NUMERIC,
+                detail={"block": bloque.reference.name},
+            )
+
+    datos_x = _matriz_con_ids(bloque_x)
+    datos_y = _matriz_con_ids(bloque_y)
+
+    # La biblioteca no admite más componentes que variables: el ajuste se
+    # hace con los que quepan.
+    ncomp = min(n_components, datos_x.shape[1], datos_y.shape[1])
+
+    try:
+        modelo = rcc(
+            datos_x,
+            datos_y,
+            ncomp=ncomp,
+            method=method,
+            lambda1=lambda1,
+            lambda2=lambda2,
+        )
+    except Exception as exc:
+        logger.exception("El ajuste del RCC falló.")
+        raise PythomicsError(
+            ErrorCode.E_ANALYSIS_FAILED,
+            detail={
+                "reason": "rcc_failed",
+                "x_block": x_block,
+                "y_block": y_block,
+                "message": str(exc),
+            },
+        ) from exc
+
+    return _FittedRcc(
+        model=modelo,
+        x_block=x_block,
+        y_block=y_block,
+        x_variables=list(bloque_x.numeric_columns),
+        y_variables=list(bloque_y.numeric_columns),
+        seed=_effective_seed(seed),
+        n_components=ncomp,
+        method=method,
+        lambda1=float(modelo.lambda1),
+        lambda2=float(modelo.lambda2),
+    )
+
+
+def _resultado_rcc(
+    ajuste: _FittedRcc,
+    *,
+    bloques: list[_LoadedBlock] | None = None,
+    paleta_efectiva: dict[str, Any] | None = None,
+    dpi: int,
+) -> ModelResult:
+    """Construye el resultado serializable a partir del ajuste del RCC.
+
+    El RCC expone las claves de siempre y dos cosas propias: las
+    **correlaciones canónicas** (una por componente) y los scores y
+    loadings **por bloque**, con los dos nombres de bloque.
+
+    La varianza explicada es la del **bloque X**: el RCC tiene una por
+    bloque y el resultado expone una sola.
+    """
+    modelo = ajuste.model
+    variates_x = np.asarray(modelo.variates_x, dtype=float)
+    variates_y = np.asarray(modelo.variates_y, dtype=float)
+    loadings_x = np.asarray(modelo.xcoef, dtype=float)
+    loadings_y = np.asarray(modelo.ycoef, dtype=float)
+
+    scores: dict[str, list[list[float]]] = {
+        ajuste.x_block: variates_x.tolist(),
+        ajuste.y_block: variates_y.tolist(),
+    }
+
+    loadings: dict[str, list[VariableLoading]] = {}
+    biomarkers: list[Biomarker] = []
+
+    for bloque, nombres, matriz in (
+        (ajuste.x_block, ajuste.x_variables, loadings_x),
+        (ajuste.y_block, ajuste.y_variables, loadings_y),
+    ):
+        variables: list[VariableLoading] = []
+        for indice_variable, variable in enumerate(nombres):
+            for indice_componente in range(ajuste.n_components):
+                if indice_variable >= matriz.shape[0]:
+                    break
+                variables.append(
+                    VariableLoading(
+                        variable_id=variable,
+                        loading=float(
+                            matriz[indice_variable, indice_componente]
+                        ),
+                        component=indice_componente + 1,
+                    )
+                )
+        loadings[bloque] = variables
+
+        # El RCC no selecciona variables (no hay keepX): los biomarcadores
+        # son las variables de mayor |loading| de cada bloque.
+        for indice_componente in range(ajuste.n_components):
+            pesos = np.abs(matriz[:, indice_componente])
+            orden = np.argsort(pesos)[::-1][:BIOMARCADORES_RCC_POR_COMPONENTE]
+            for indice_variable in orden:
+                biomarkers.append(
+                    Biomarker(
+                        variable_id=nombres[indice_variable],
+                        loading=float(
+                            matriz[indice_variable, indice_componente]
+                        ),
+                        stability=None,
+                        component=indice_componente + 1,
+                        block=bloque,
+                    )
+                )
+
+    canonical_correlations = [
+        float(valor)
+        for valor in np.asarray(modelo.cor, dtype=float)[: ajuste.n_components]
+    ]
+
+    bloques = bloques or []
+    huellas = _data_fingerprint(bloques)
+    params: dict[str, Any] = {
+        "model_type": MODELO_RCC,
+        "estimator": "rcc",
+        "method": ajuste.method,
+        "lambda1": ajuste.lambda1,
+        "lambda2": ajuste.lambda2,
+        "n_components": ajuste.n_components,
+        "blocks": [ajuste.x_block, ajuste.y_block],
+        "x_block": ajuste.x_block,
+        "y_block": ajuste.y_block,
+        "preprocessing": [],
+    }
+
+    provenance = Provenance(
+        pythomics_version=_pythomics_version(),
+        seed=ajuste.seed,
+        figura_dpi=dpi,
+        params=params,
+        preprocessing=[],
+        data_files=huellas,
+        data_fingerprint=_fingerprint_combinada(huellas),
+        palette=paleta_efectiva or {},
+        created_at=datetime.now(timezone.utc).isoformat(),
+    )
+
+    return ModelResult(
+        model_type=MODELO_RCC,
+        blocks=[ajuste.x_block, ajuste.y_block],
+        n_components=ajuste.n_components,
+        explained_variance_ratio=[float(v) for v in _prop_expl_var(modelo)],
+        scores=scores,
+        loadings=loadings,
+        biomarkers=biomarkers,
+        canonical_correlations=canonical_correlations,
+        figures=[],
+        provenance=provenance,
+    )
+
+
 def _resultado_splsda(
     fitted: _FittedSplsda,
     *,
@@ -3558,6 +3825,269 @@ def _figura_variables(modelo: Any, ruta: Path, *, dpi: int) -> Figure:
         width=dimensiones[0] if dimensiones else None,
         height=dimensiones[1] if dimensiones else None,
     )
+
+
+def _figura_rcc_loadings(
+    modelo: Any,
+    clave: str,
+    bloque: str,
+    ruta: Path,
+    *,
+    dpi: int,
+) -> Figure:
+    """El loading plot de un bloque del RCC.
+
+    Es el mismo gráfico de barras propio de la app (no el
+    ``plot_loadings`` de la biblioteca): las variables más pesadas del
+    bloque, con el nombre del bloque en el rótulo.
+    """
+    try:
+        import matplotlib
+
+        matplotlib.use("Agg")
+
+        import matplotlib.pyplot as plt
+    except ImportError as exc:
+        raise PythomicsError(
+            ErrorCode.E_ANALYSIS_FAILED,
+            detail={"reason": "matplotlib_not_available"},
+        ) from exc
+
+    loadings, nombres = _loadings_de_bloque(modelo, clave)
+    if loadings.size == 0 or not nombres:
+        raise PythomicsError(
+            ErrorCode.E_ANALYSIS_FAILED,
+            detail={"reason": "rcc_without_loadings", "block": bloque},
+        )
+
+    pesos = np.abs(loadings[:, 0])
+    orden = np.argsort(pesos)[::-1][:TOP_LOADINGS]
+    etiquetas = [nombres[indice] for indice in orden]
+    valores = [float(pesos[indice]) for indice in orden]
+
+    figura, ejes = plt.subplots(figsize=(8, max(4, 0.25 * len(etiquetas))))
+    ejes.barh(range(len(etiquetas)), valores, color="#4A6FA5")
+    ejes.set_yticks(range(len(etiquetas)))
+    ejes.set_yticklabels(etiquetas, fontsize=8)
+    ejes.invert_yaxis()
+    ejes.set_xlabel(f"|loading| · {bloque} · componente 1", fontsize=9)
+    ejes.set_title("loadings", fontsize=11)
+    ejes.spines[["top", "right"]].set_visible(False)
+    figura.tight_layout()
+
+    try:
+        _guardar_figura(figura, ruta, dpi)
+    finally:
+        plt.close(figura)
+
+    dimensiones = _dimensiones_png(ruta)
+
+    return Figure(
+        kind="biomarkers",
+        path=ruta.name,
+        name=ruta.stem,
+        mime="image/png",
+        width=dimensiones[0] if dimensiones else None,
+        height=dimensiones[1] if dimensiones else None,
+    )
+
+
+def _figura_rcc_correlaciones(modelo: Any, ruta: Path, *, dpi: int) -> Figure:
+    """El barplot de las correlaciones canónicas.
+
+    Es la figura que hace legible un rCCA: una barra por componente, con
+    la correlación canónica de ese componente.
+
+    La biblioteca dibuja **todas** las correlaciones que calcula (min(p, q));
+    acá se muestran solo las de los componentes ajustados.
+    """
+    try:
+        import matplotlib
+
+        matplotlib.use("Agg")
+
+        import matplotlib.pyplot as plt
+    except ImportError as exc:
+        raise PythomicsError(
+            ErrorCode.E_ANALYSIS_FAILED,
+            detail={"reason": "matplotlib_not_available"},
+        ) from exc
+
+    correlaciones = np.asarray(modelo.cor, dtype=float)
+    ajustadas = replace(modelo, cor=correlaciones[: int(modelo.ncomp)])
+
+    figura, ejes = ajustadas.plot(type="barplot")
+    ejes.set_title("canonical correlations", fontsize=11)
+
+    try:
+        _guardar_figura(figura, ruta, dpi)
+    finally:
+        plt.close(figura)
+
+    dimensiones = _dimensiones_png(ruta)
+
+    return Figure(
+        kind="correlations",
+        path=ruta.name,
+        name=ruta.stem,
+        mime="image/png",
+        width=dimensiones[0] if dimensiones else None,
+        height=dimensiones[1] if dimensiones else None,
+    )
+
+
+def _figura_rcc_arrow(
+    modelo: Any,
+    ruta: Path,
+    *,
+    dpi: int,
+    metadata: pd.DataFrame | None = None,
+    hue: str | None = None,
+    colores_clase: list[str] | None = None,
+) -> Figure:
+    """El arrow plot: las variantes de X y las de Y, muestra por muestra.
+
+    Es la figura propia del rCCA: cada muestra es un punto en el plano de
+    X y otro en el de Y, unidos por una flecha.
+    """
+    try:
+        import matplotlib
+
+        matplotlib.use("Agg")
+
+        import matplotlib.pyplot as plt
+
+        from pythomics.visualizations import plot_arrow
+    except ImportError as exc:
+        raise PythomicsError(
+            ErrorCode.E_ANALYSIS_FAILED,
+            detail={"reason": "visualizations_not_available"},
+        ) from exc
+
+    kwargs: dict[str, Any] = {"comp": (1, 2), "ind_names": False}
+    if hue and metadata is not None and hue in metadata.columns:
+        kwargs["group"] = [str(valor) for valor in metadata[hue].tolist()]
+    if colores_clase:
+        kwargs["colors"] = list(colores_clase)
+
+    figura, _ = plot_arrow(modelo, **kwargs)
+
+    try:
+        _guardar_figura(figura, ruta, dpi)
+    finally:
+        plt.close(figura)
+
+    dimensiones = _dimensiones_png(ruta)
+
+    return Figure(
+        kind="arrow",
+        path=ruta.name,
+        name=ruta.stem,
+        mime="image/png",
+        width=dimensiones[0] if dimensiones else None,
+        height=dimensiones[1] if dimensiones else None,
+    )
+
+
+def _build_rcc_figures(
+    ajuste: _FittedRcc,
+    directorio: Path,
+    *,
+    dpi: int,
+    metadata: pd.DataFrame | None = None,
+    hue: str | None = None,
+    colores_clase: list[str] | None = None,
+) -> tuple[list[Figure], list[FigureWarning]]:
+    """Genera las figuras del RCC.
+
+    Son cinco: el **sample plot** (los dos paneles, X e Y), el **círculo de
+    variables** (los dos paneles), el **loading plot de cada bloque**, el
+    **barplot de las correlaciones canónicas** y el **arrow plot** entre las
+    variantes de X y las de Y.
+
+    Ninguna figura puede tumbar el job: si una falla, queda aviso en el log
+    y el trabajo sigue con las demás.
+    """
+    modelo = ajuste.model
+    etiqueta_x = _slug_bloque(ajuste.x_block)
+    etiqueta_y = _slug_bloque(ajuste.y_block)
+
+    dibujadores: tuple[tuple[str, Callable[[Path], Figure]], ...] = (
+        (
+            NOMBRE_FIGURA_SCORES,
+            lambda r: _figura_sample_variates(
+                modelo,
+                r,
+                dpi=dpi,
+                metadata=metadata,
+                hue=hue,
+                colores_clase=colores_clase,
+            ),
+        ),
+        (
+            NOMBRE_FIGURA_VARIABLES,
+            lambda r: _figura_variables(modelo, r, dpi=dpi),
+        ),
+        (
+            f"{NOMBRE_FIGURA_BIOMARKERS}_{etiqueta_x}",
+            lambda r: _figura_rcc_loadings(
+                modelo, "X", ajuste.x_block, r, dpi=dpi
+            ),
+        ),
+        (
+            f"{NOMBRE_FIGURA_BIOMARKERS}_{etiqueta_y}",
+            lambda r: _figura_rcc_loadings(
+                modelo, "Y", ajuste.y_block, r, dpi=dpi
+            ),
+        ),
+        (
+            NOMBRE_FIGURA_CORRELATIONS,
+            lambda r: _figura_rcc_correlaciones(modelo, r, dpi=dpi),
+        ),
+        (
+            NOMBRE_FIGURA_ARROW,
+            lambda r: _figura_rcc_arrow(
+                modelo,
+                r,
+                dpi=dpi,
+                metadata=metadata,
+                hue=hue,
+                colores_clase=colores_clase,
+            ),
+        ),
+    )
+
+    figuras: list[Figure] = []
+    avisos: list[FigureWarning] = []
+
+    for nombre, dibujar in dibujadores:
+        figura, aviso = _figura_rcc_con_respaldo(
+            nombre, dibujar, directorio / f"{nombre}.png"
+        )
+        if figura is not None:
+            figuras.append(figura)
+        if aviso is not None:
+            avisos.append(aviso)
+
+    return figuras, avisos
+
+
+def _figura_rcc_con_respaldo(
+    nombre: str,
+    dibujar: Callable[[Path], Figure],
+    ruta: Path,
+) -> tuple[Figure | None, FigureWarning | None]:
+    """Dibuja una figura del RCC sin tumbar el job si falla."""
+    try:
+        return dibujar(ruta), None
+    except Exception as exc:  # noqa: BLE001 - degradar, no tumbar el job
+        logger.warning(
+            "No se pudo dibujar la figura '%s' del RCC: %s. El job sigue sin ella.",
+            nombre,
+            exc,
+            exc_info=True,
+        )
+        return None, _aviso_de_figura(nombre, exc)
 
 
 def _build_spca_figures(
@@ -4037,6 +4567,44 @@ def run_job(spec: JobSpec) -> None:
             colores_clase = [por_clase[clase] for clase in clases]
         result.figures, result.warnings = _build_ipca_figures(
             ajustados_ipca,
+            result_path.parent,
+            dpi=dpi,
+            metadata=metadata,
+            hue=hue,
+            colores_clase=colores_clase,
+        )
+    elif spec.model.model_type == MODELO_RCC:
+        ajustado_rcc = _fit_rcc(
+            aligned,
+            n_components=spec.model.n_components,
+            x_block=spec.model.x_block or "",
+            y_block=spec.model.y_block or "",
+            method=spec.model.method,
+            lambda1=spec.model.lambda1,
+            lambda2=spec.model.lambda2,
+            seed=spec.model.seed,
+        )
+
+        metadata, hue = _metadata_figura(aligned, spec.target, sample_ids)
+        clases = _clases_del_metadata(metadata, hue)
+
+        _write_progress(progress_path, "transform")
+        result = _resultado_rcc(
+            ajustado_rcc,
+            bloques=aligned,
+            paleta_efectiva=_paleta_efectiva(
+                [ajustado_rcc.x_block, ajustado_rcc.y_block], clases, paleta
+            ),
+            dpi=dpi,
+        )
+
+        _write_progress(progress_path, "figures")
+        colores_clase = None
+        if paleta is not None and paleta.group_colors:
+            por_clase = _resolver_colores_clase(clases, paleta)
+            colores_clase = [por_clase[clase] for clase in clases]
+        result.figures, result.warnings = _build_rcc_figures(
+            ajustado_rcc,
             result_path.parent,
             dpi=dpi,
             metadata=metadata,

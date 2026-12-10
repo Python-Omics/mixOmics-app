@@ -57,6 +57,7 @@ const ERROR_MESSAGE_KEYS = [
   ['E_INVALID_COLOR', 'errors.invalidColor'],
   ['E_INVALID_COLORMAP', 'errors.invalidColormap'],
   ['E_TARGET_NOT_SET', 'errors.targetNotSet'],
+  ['E_RCC_BLOCKS_INVALID', 'errors.rccBlocksInvalid'],
   ['E_R_NOT_AVAILABLE', 'errors.rNotAvailable'],
   ['E_MIXOMICS_NOT_AVAILABLE', 'errors.mixomicsNotAvailable'],
   ['E_WORKER_CRASHED', 'errors.workerCrashed'],

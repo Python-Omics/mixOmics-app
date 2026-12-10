@@ -290,7 +290,7 @@ test.describe('iPCA y siPCA en la pantalla de configuración', () => {
     const opciones = page
       .getByRole('radiogroup', { name: es['model.typeLabel'] })
       .getByRole('radio');
-    await expect(opciones).toHaveCount(6);
+    await expect(opciones).toHaveCount(7);
     await expect(opciones.nth(4)).toHaveAttribute('value', 'iPCA');
     await expect(opciones.nth(5)).toHaveAttribute('value', 'siPCA');
 

@@ -237,6 +237,7 @@ FastAPI no importa matplotlib ni `pythomics.visualizations` (S30). La etapa
 |--------|---------|------------|
 | PCA | Un **sample plot** por bloque de variables (PC1 contra PC2) | `pythomics.visualizations.plot_pca` |
 | DIABLO | Un **loading plot** (las variables con mayor \|loading\| por bloque) y un **círculo de correlaciones** | `pythomics.visualizations.plot_biomarkers` y `plot_circos` |
+| RCC | Un **sample plot** (los dos paneles, X e Y), un **círculo de variables** (los dos paneles), un **loading plot** por bloque, el **barplot de las correlaciones canónicas** y el **arrow plot** entre las variantes de X y las de Y | `pythomics.visualizations.plot_indiv`, `plot_var` y `plot_arrow`; el barplot, `RCCResult.plot(type="barplot")`. El loading plot es propio de la app |
 
 El sample plot **no** sirve para el DIABLO: `plot_pca` usa `model.variates_`,
 que el wrapper de DIABLO no expone (sus variates salen de `transform()`).
@@ -248,7 +249,8 @@ El loading plot y el círculo sí usan la API de DIABLO/PLS
 |----------|---------|
 | Qué figura | El sample plot (PC1 contra PC2) de cada bloque de variables del PCA; el loading plot y el círculo de correlaciones del DIABLO |
 | Dónde vive | En el directorio del job, como `<nombre>.png` |
-| Cómo se llama | `scores_<bloque>` para el sample plot del PCA; `biomarkers` y `circos` para las figuras del DIABLO. `Figure.name` es el nombre **sin** extensión (es el que se pide en la URL) y `Figure.path` es el archivo relativo al directorio del job |
+| Cómo se llama | `scores_<bloque>` para el sample plot del PCA; `biomarkers` y `circos` para las figuras del DIABLO. En el RCC: `scores` (los dos paneles en una figura), `variables`, `biomarkers_<bloque>`, `canonical_correlations` y `arrow`. `Figure.name` es el nombre **sin** extensión (es el que se pide en la URL) y `Figure.path` es el archivo relativo al directorio del job |
+| Kinds | El `Figure.kind` que devuelve la API: `pca` (sample plot), `biomarkers` (loading plot), `circos` (círculo del DIABLO), `heatmap` (CIM), `network` (red de relevancia), `variables` (círculo de variables), `correlations` (barplot de las correlaciones canónicas) y `arrow` (arrow plot). Los dos últimos son propios del RCC |
 | Cómo se sirve | `GET /v1/files/{job_id}/{name}.png`, que solo sirve archivos del directorio del job |
 | Con variable de clase | El sample plot se colorea por la clase: el frame de metadatos lleva la columna del target, con el índice en los IDs canónicos de muestra. En el círculo, cada clase tiene su color en el anillo de expresión |
 | Sin variable de clase | El frame de metadatos va vacío, pero con **una fila por muestra**: la biblioteca concatena los scores con los metadatos, y un número de filas distinto deja filas en blanco en el gráfico |
@@ -325,6 +327,39 @@ la máquina no tiene R o no tiene el paquete `mixOmics` (S26). Si R falla
 
 ---
 
+## RCC (correlación canónica regularizada)
+
+El RCC relaciona **dos bloques de variables** (X contra Y) con una correlación
+canónica regularizada. Es el único modelo que no se apoya en una variable de
+clase: no pide `target` y el body del renderer no lo lleva. Se ajusta con
+`pythomics.models.rcc`, que es **Python puro** (no necesita R) y no se toca.
+
+El ajuste es **uno solo** (a diferencia del sPCA y el iPCA, que ajustan uno por
+bloque): el modelo relaciona X contra Y con un único `rcc(X, Y, ...)`.
+
+| Concepto | Detalle |
+|----------|---------|
+| `x_block` y `y_block` | Los nombres de los dos bloques de variables. Los dos tienen que existir en la receta, tener rol `block` (nunca `metadata`) y ser **distintos** |
+| `method` | `"ridge"` (el default de la app) o `"shrinkage"`. Con `shrinkage` la biblioteca estima la lambda y las que se pasan no se usan |
+| `lambda1` y `lambda2` | La penalización ridge de cada bloque. El default de la app es **0.1** en los dos: el 0 de la biblioteca es la CCA clásica, que da Cholesky singular cuando hay más variables que muestras |
+| Variable de clase | No se pide: el `target` es opcional y solo colorea el sample plot |
+| Ajuste | Uno solo, con los dos bloques. La cantidad de componentes se acota a las variables que tiene cada bloque, que es lo que admite la biblioteca |
+| Errores | `E_RCC_BLOCKS_INVALID` (422) en el borde de la API, antes de encolar: `rcc_unknown_block` (un bloque que no está en la receta), `rcc_same_block` (los dos iguales) y `rcc_not_variable_block` (un bloque de metadatos). El `detail` trae los dos nombres y el `reason` del caso |
+| Semilla | La semilla pedida o una generada, registrada en la provenance (RB-6) |
+
+### Resultado
+
+| Campo | Contenido |
+|-------|-----------|
+| `scores` | Los variates de cada bloque: filas = muestras (en el orden canónico), columnas = componentes. Las claves son los dos nombres de bloque |
+| `loadings` | El peso de cada variable en cada componente, por bloque (las claves son los dos nombres de bloque) |
+| `biomarkers` | Las variables de mayor \|loading\| de cada bloque: el RCC **no selecciona** variables, así que no hay `keepX` |
+| `canonical_correlations` | Las correlaciones canónicas, una por componente. Los demás modelos no las reportan y dejan el campo en `null` |
+| `explained_variance_ratio` | La del **bloque X**: el RCC tiene una por bloque y el resultado expone una sola |
+| `provenance` | Los parámetros efectivos: `estimator` (`rcc`), `method`, `lambda1`, `lambda2`, `n_components`, `blocks`, `x_block` e `y_block` |
+
+---
+
 ## Trazabilidad del análisis (provenance)
 
 El resultado trae una `provenance` que permite **repetir y auditar** el
@@ -335,7 +370,7 @@ análisis (RB-7, S16, S24). Todo su contenido es JSON.
 | `pythomics_version` | Versión instalada de la librería (`importlib.metadata`) |
 | `seed` | Semilla efectiva: la pedida o la generada y registrada (RB-6) |
 | `peak_rss_mb` | **Pico de memoria residente** del proceso que corrió el análisis, en MB (RNF-3: RAM pico durante análisis ≤ 4 GB). Se mide con `resource.getrusage(RUSAGE_SELF)` al final del job (después de las figuras, que son lo que más memoria mueve). En Windows no hay `resource`: el campo queda en `null` |
-| `params` | Parámetros **efectivos** del modelo: `model_type`, `estimator`, `center`, `scale`, `n_components`, `preprocessing`, `blocks` y `target`. En el MVP el preprocesamiento son los valores predeterminados de mixOmics (`center=True`, `scale=False`); el preprocesamiento configurable está diferido. El DIABLO suma `design` y `keepX` |
+| `params` | Parámetros **efectivos** del modelo: `model_type`, `estimator`, `center`, `scale`, `n_components`, `preprocessing`, `blocks` y `target`. En el MVP el preprocesamiento son los valores predeterminados de mixOmics (`center=True`, `scale=False`); el preprocesamiento configurable está diferido. El DIABLO suma `design` y `keepX`; el RCC suma `method`, `lambda1`, `lambda2`, `x_block` e `y_block` |
 | `preprocessing` | Receta de preprocesamiento aplicada: vacía en el MVP |
 | `r_version` y `mixomics_version` | Versión de R y del paquete mixOmics: solo el DIABLO las informa, porque es el único modelo que corre en R |
 | `data_files` | Un registro por archivo de datos que entró al trabajo: nombre, rol (`block` o `metadata`), huella **SHA-256** y tamaño en bytes |

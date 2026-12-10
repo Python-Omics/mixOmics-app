@@ -3001,7 +3001,7 @@ test.describe('Configurar y ejecutar contra el contrato real', () => {
     expect(await consultas()).toBe(antes);
   });
 
-  test('el selector de modelos ofrece PCA, DIABLO, sPLS-DA, sPCA, iPCA y siPCA', async ({
+  test('el selector de modelos ofrece PCA, DIABLO, sPLS-DA, sPCA, iPCA, siPCA y RCC', async ({
     page,
   }) => {
     await gotoConfigure(page);
@@ -3010,13 +3010,14 @@ test.describe('Configurar y ejecutar contra el contrato real', () => {
     const opciones = page
       .getByRole('radiogroup', { name: es['model.typeLabel'] })
       .getByRole('radio');
-    await expect(opciones).toHaveCount(6);
+    await expect(opciones).toHaveCount(7);
     await expect(opciones.nth(0)).toHaveAttribute('value', 'PCA');
     await expect(opciones.nth(1)).toHaveAttribute('value', 'DIABLO');
     await expect(opciones.nth(2)).toHaveAttribute('value', 'sPLS-DA');
     await expect(opciones.nth(3)).toHaveAttribute('value', 'sPCA');
     await expect(opciones.nth(4)).toHaveAttribute('value', 'iPCA');
     await expect(opciones.nth(5)).toHaveAttribute('value', 'siPCA');
+    await expect(opciones.nth(6)).toHaveAttribute('value', 'RCC');
     // El PLS-DA (sin dispersión) no lo implementa nadie: no se ofrece.
     await expect(
       page.getByRole('radio', { name: 'PLS-DA', exact: true }),
@@ -3058,7 +3059,7 @@ test.describe('Configurar y ejecutar contra el contrato real', () => {
     const opciones = page
       .getByRole('radiogroup', { name: es['model.typeLabel'] })
       .getByRole('radio');
-    await expect(opciones).toHaveCount(6);
+    await expect(opciones).toHaveCount(7);
     await expect(opciones.nth(2)).toBeChecked();
     await expect(opciones.nth(0)).not.toBeChecked();
   });

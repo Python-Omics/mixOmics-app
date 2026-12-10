@@ -1140,6 +1140,58 @@ def _nombre_de_la_receta(store: DatasetStore, dataset_id: str | None) -> str:
 MODELOS_SUPERVISADOS = {"DIABLO", "sPLS-DA"}
 
 
+def _validar_bloques_del_rcc(
+    bloques: list[BlockRef],
+    x_block: str | None,
+    y_block: str | None,
+) -> None:
+    """Exige dos bloques de variables distintos para el RCC (S11).
+
+    El RCC relaciona dos bloques: los dos tienen que existir en la receta,
+    ser bloques de variables (no tablas de metadatos) y ser distintos.
+
+    El error es propio (``E_RCC_BLOCKS_INVALID``, 422) y lleva su ``reason``:
+    un bloque que no existe no es lo mismo que dos bloques iguales.
+    """
+    por_nombre = {bloque.name: bloque for bloque in bloques}
+
+    for nombre in (x_block, y_block):
+        if nombre is None or nombre not in por_nombre:
+            raise PythomicsError(
+                ErrorCode.E_RCC_BLOCKS_INVALID,
+                detail={
+                    "reason": "rcc_unknown_block",
+                    "block": nombre,
+                    "x_block": x_block,
+                    "y_block": y_block,
+                    "available_blocks": sorted(por_nombre),
+                },
+            )
+
+    if x_block == y_block:
+        raise PythomicsError(
+            ErrorCode.E_RCC_BLOCKS_INVALID,
+            detail={
+                "reason": "rcc_same_block",
+                "x_block": x_block,
+                "y_block": y_block,
+            },
+        )
+
+    for nombre, campo in ((x_block, "x_block"), (y_block, "y_block")):
+        if por_nombre[nombre].role != "block":
+            raise PythomicsError(
+                ErrorCode.E_RCC_BLOCKS_INVALID,
+                detail={
+                    "reason": "rcc_not_variable_block",
+                    "block": nombre,
+                    "field": campo,
+                    "x_block": x_block,
+                    "y_block": y_block,
+                },
+            )
+
+
 def _slug_de_modelo(model_type: str) -> str:
     """El nombre canónico en minúsculas, sin guiones: ``sPLS-DA`` -> ``splsda``."""
     return model_type.lower().replace("-", "")
@@ -1164,6 +1216,10 @@ async def ejecutar_modelo(
     receta = store.get(payload.dataset_id)
     if payload.target is not None:
         _validar_target(receta.blocks, payload.target)
+    if payload.model_type == "RCC":
+        _validar_bloques_del_rcc(
+            receta.blocks, payload.x_block, payload.y_block
+        )
 
     capabilities = await probe_capabilities_async()
     if payload.model_type == "DIABLO":

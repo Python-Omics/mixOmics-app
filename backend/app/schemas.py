@@ -192,7 +192,14 @@ class Figure(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     kind: Literal[
-        "pca", "biomarkers", "circos", "heatmap", "network", "variables"
+        "pca",
+        "biomarkers",
+        "circos",
+        "heatmap",
+        "network",
+        "variables",
+        "correlations",
+        "arrow",
     ] = Field(
         ...,
         description=(
@@ -201,8 +208,10 @@ class Figure(BaseModel):
             "DIABLO; 'heatmap' es el heatmap clusterizado (CIM) y 'network' "
             "la red de relevancia del DIABLO; 'variables' es el círculo de "
             "correlaciones de las variables (el plotVar de los modelos "
-            "supervisados). El renderer decide cómo presentarla a partir de "
-            "este valor."
+            "supervisados); 'correlations' es el barplot de las "
+            "correlaciones canónicas y 'arrow' el arrow plot, las dos "
+            "figuras propias del RCC. El renderer decide cómo presentarla "
+            "a partir de este valor."
         ),
     )
     path: str = Field(
@@ -317,6 +326,7 @@ class Capabilities(BaseModel):
             "sPCA",
             "iPCA",
             "siPCA",
+            "RCC",
         ],
         description=(
             "Modelos que acepta el contrato (S31). Que DIABLO pueda "
@@ -868,13 +878,17 @@ class ModelRequest(BaseModel):
             "ID de la sesión de datos (Dataset.id) sobre la que se ejecuta el modelo."
         ),
     )
-    model_type: Literal["PCA", "DIABLO", "sPLS-DA", "sPCA", "iPCA", "siPCA"] = Field(
+    model_type: Literal[
+        "PCA", "DIABLO", "sPLS-DA", "sPCA", "iPCA", "siPCA", "RCC"
+    ] = Field(
         ...,
         description=(
             "Modelo a ejecutar. El sPLS-DA es supervisado y mono-bloque: "
             "exige variable de clase y un solo bloque de variables. El "
             "sPCA no es supervisado y admite varios bloques. El iPCA y su "
-            "variante sparse (siPCA) tampoco son supervisados."
+            "variante sparse (siPCA) tampoco son supervisados. El RCC "
+            "tampoco: relaciona dos bloques de variables (x_block e "
+            "y_block) y no pide variable de clase."
         ),
     )
     n_components: int = Field(
@@ -914,6 +928,43 @@ class ModelRequest(BaseModel):
             "Semilla aleatoria (RB-6). Si no viene, el worker genera una y "
             "la registra en la provenance."
         ),
+    )
+    x_block: str | None = Field(
+        default=None,
+        description=(
+            "Bloque X del RCC: el nombre del bloque de variables con el que "
+            "se ajusta. El RCC relaciona dos bloques, así que el segundo va "
+            "en 'y_block'. Los dos tienen que ser distintos y existir en la "
+            "receta."
+        ),
+    )
+    y_block: str | None = Field(
+        default=None,
+        description=(
+            "Bloque Y del RCC: el nombre del bloque de variables con el que "
+            "se ajusta. Los dos tienen que ser distintos y existir en la "
+            "receta."
+        ),
+    )
+    method: Literal["ridge", "shrinkage"] = Field(
+        default="ridge",
+        description=(
+            "Regularización del RCC: 'ridge' (la app usa lambda1 = lambda2 = "
+            "0.1, porque el 0 de la biblioteca es la CCA clásica y da "
+            "Cholesky singular cuando hay más variables que muestras) o "
+            "'shrinkage' (la biblioteca estima la lambda y tolera muchas "
+            "más variables que muestras)."
+        ),
+    )
+    lambda1: float = Field(
+        default=0.1,
+        ge=0,
+        description="Penalización ridge del bloque X del RCC (lambda1).",
+    )
+    lambda2: float = Field(
+        default=0.1,
+        ge=0,
+        description="Penalización ridge del bloque Y del RCC (lambda2).",
     )
 
 
@@ -1099,6 +1150,14 @@ class ModelResult(BaseModel):
             "componente de B)."
         ),
     )
+    canonical_correlations: list[float] | None = Field(
+        default=None,
+        description=(
+            "Correlaciones canónicas del RCC: una por componente, en el "
+            "orden de los componentes. Los demás modelos no las reportan y "
+            "dejan el campo en None."
+        ),
+    )
     figures: list[Figure] = Field(
         default_factory=list,
         description="Figuras generadas, con su ruta dentro del directorio del job.",
@@ -1181,11 +1240,18 @@ class JobModelSpec(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    model_type: Literal["PCA", "DIABLO", "sPLS-DA", "sPCA", "iPCA", "siPCA"]
+    model_type: Literal[
+        "PCA", "DIABLO", "sPLS-DA", "sPCA", "iPCA", "siPCA", "RCC"
+    ]
     n_components: int = Field(ge=1, le=10)
     keepX: dict[str, list[int]] | None = None
     design: list[list[float]] | None = None
     seed: int | None = None
+    x_block: str | None = None
+    y_block: str | None = None
+    method: str = "ridge"
+    lambda1: float = 0.1
+    lambda2: float = 0.1
 
 
 class JobSpec(BaseModel):

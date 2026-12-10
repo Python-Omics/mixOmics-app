@@ -139,6 +139,14 @@ ETIQUETAS: dict[str, dict[str, str]] = {
         "en": "CIM (clustered heatmap)",
     },
     "figura_network": {"es": "Red de relevancia", "en": "Relevance network"},
+    "figura_correlations": {
+        "es": "Correlaciones canónicas",
+        "en": "Canonical correlations",
+    },
+    "figura_arrow": {
+        "es": "Arrow plot (X contra Y)",
+        "en": "Arrow plot (X vs Y)",
+    },
     "figuras_vacias": {
         "es": "No hay figuras para incluir en este reporte.",
         "en": "No figures to include in this report.",

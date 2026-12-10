@@ -7,13 +7,16 @@ import {
   type ApiResponse,
 } from '../lib/api';
 import { useProject } from '../lib/project-state';
-import type {
-  Alignment,
-  BackendModelType,
-  Dataset,
-  ModelRequest,
-  PaletteSpec,
-  TargetSpec,
+import {
+  RCC_BLOCKS_ERROR_CODE,
+  RCC_BLOCKS_ERROR_KEY,
+  RCC_LAMBDA_POR_DEFECTO,
+  type Alignment,
+  type BackendModelType,
+  type Dataset,
+  type ModelRequest,
+  type PaletteSpec,
+  type TargetSpec,
 } from '../lib/types';
 import { useTranslate } from '../i18n';
 import { CloseIcon, WarningIcon } from '../components/icons';
@@ -69,6 +72,12 @@ export function ConfigurePage({ onBack, onNext }: Props) {
   /** Traduce el error de una respuesta no exitosa del backend. */
   const describirError = useCallback(
     (res: ApiResponse<unknown>) => {
+      // El RCC se rechaza en el borde de la API cuando los dos bloques no
+      // sirven: no es un fallo del backend, es una configuración inválida,
+      // y el mensaje lo dice.
+      if (res.apiError?.code === RCC_BLOCKS_ERROR_CODE) {
+        return t(RCC_BLOCKS_ERROR_KEY);
+      }
       const detalle = buildErrorMessage(res, t);
       return t('configure.backendError', {
         status: res.status,
@@ -307,7 +316,19 @@ export function ConfigurePage({ onBack, onNext }: Props) {
       model_type: modelo,
       n_components: state.modelConfig.n_components,
       seed: state.seed,
-      ...(target ? { target } : {}),
+      ...(modelo === 'RCC'
+        ? {
+            // El RCC relaciona dos bloques: viajan como dos campos, sin
+            // keepX (no selecciona variables) y sin variable de clase (no
+            // es supervisado).
+            x_block: state.modelConfig.x_block,
+            y_block: state.modelConfig.y_block,
+            method: state.modelConfig.rcc_method,
+            lambda1: RCC_LAMBDA_POR_DEFECTO,
+            lambda2: RCC_LAMBDA_POR_DEFECTO,
+          }
+        : {}),
+      ...(target && modelo !== 'RCC' ? { target } : {}),
       ...(keepX ? { keepX } : {}),
     };
 

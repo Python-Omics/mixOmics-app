@@ -56,6 +56,15 @@ export type ModelType =
   | 'siPCA';
 
 /**
+ * Tipo de modelo que ofrece el selector de la configuración.
+ *
+ * Son los del contrato (`BackendModelType`, con el RCC) más el `PLS-DA` de
+ * la POC, que el selector normaliza a PCA. `ModelType` es el tipo de los
+ * datasets de ejemplo, que no sugieren el RCC.
+ */
+export type ModelTypeConfigurable = ModelType | BackendModelType;
+
+/**
  * Valores de keepX que todavía está editando el usuario.
  *
  * Cada bloque tiene un único número: la cantidad de variables que se
@@ -73,12 +82,24 @@ export type KeepXValues = Record<string, number>;
  * (`ModelRequest`) manda el `dataset_id` de la receta.
  */
 export type ModelConfig = {
-  model_type: ModelType;
+  model_type: ModelTypeConfigurable;
   n_components: number;
   /** Borrador del control keepX, indexado por nombre de bloque. */
   keepXValues: KeepXValues;
   /** nombre del archivo (no path completo) ya cargado en el backend */
   filename: string;
+  /**
+   * Bloque X del RCC: el nombre del bloque de variables con el que se
+   * ajusta (S2).
+   */
+  x_block: string;
+  /**
+   * Bloque Y del RCC: el nombre del bloque de variables con el que se
+   * ajusta (S2). Tiene que ser distinto del X.
+   */
+  y_block: string;
+  /** Regularización del RCC (S3). */
+  rcc_method: RccMethod;
 };
 
 // ─── Contrato del backend (backend/app/schemas.py) ─────────────────────────
@@ -98,7 +119,35 @@ export type BackendModelType =
   | 'sPLS-DA'
   | 'sPCA'
   | 'iPCA'
-  | 'siPCA';
+  | 'siPCA'
+  | 'RCC';
+
+/**
+ * Regularización del RCC: 'ridge' (la lambda la pone la app) o
+ * 'shrinkage' (la biblioteca la estima).
+ */
+export type RccMethod = 'ridge' | 'shrinkage';
+
+/**
+ * Código de error del backend cuando los dos bloques del RCC no sirven.
+ *
+ * Lo rechaza la API en el borde, antes de encolar el job (S11).
+ */
+export const RCC_BLOCKS_ERROR_CODE = 'E_RCC_BLOCKS_INVALID';
+
+/**
+ * Clave de i18n de ese error: la misma que deriva el backend de su código
+ * (`errors.<camelCaseDelCodigo>`).
+ */
+export const RCC_BLOCKS_ERROR_KEY = 'errors.rccBlocksInvalid';
+
+/**
+ * Lambda por defecto del RCC.
+ *
+ * La app no la deja editar: el default de la biblioteca (0) es la CCA
+ * clásica, que da Cholesky singular cuando hay más variables que muestras.
+ */
+export const RCC_LAMBDA_POR_DEFECTO = 0.1;
 
 /**
  * Rol de un bloque dentro de la receta.
@@ -127,7 +176,9 @@ export type FigureKind =
   | 'circos'
   | 'heatmap'
   | 'network'
-  | 'variables';
+  | 'variables'
+  | 'correlations'
+  | 'arrow';
 
 /**
  * Etapa del pipeline de un job (S30).
@@ -497,6 +548,12 @@ export type ModelResult = {
   unmixing?: number[][];
   /** Correlaciones entre bloques, indexadas por `"bloqueA|bloqueB"`. */
   correlations: Record<string, number[][]>;
+  /**
+   * Correlaciones canónicas del RCC: una por componente.
+   *
+   * Solo el RCC las reporta: los demás modelos las dejan vacías.
+   */
+  canonical_correlations?: number[] | null;
   figures: Figure[];
   /**
    * Avisos del análisis: las figuras que no se pudieron generar.
@@ -554,6 +611,19 @@ export type ModelRequest = {
   target?: TargetSpec;
   /** Semilla aleatoria (RB-6); sin ella, el backend genera y registra una. */
   seed?: number;
+  /**
+   * Bloque X del RCC: el nombre del bloque de variables con el que se
+   * ajusta. El RCC relaciona dos bloques y no lleva `keepX`.
+   */
+  x_block?: string;
+  /** Bloque Y del RCC: tiene que ser distinto del X. */
+  y_block?: string;
+  /** Regularización del RCC: 'ridge' o 'shrinkage'. */
+  method?: RccMethod;
+  /** Penalización ridge del bloque X del RCC. */
+  lambda1?: number;
+  /** Penalización ridge del bloque Y del RCC. */
+  lambda2?: number;
 };
 
 /**

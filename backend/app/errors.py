@@ -86,6 +86,13 @@ class ErrorCode(StrEnum):
     E_MODEL_UNKNOWN = "E_MODEL_UNKNOWN"
     E_TARGET_COLUMN_MISSING = "E_TARGET_COLUMN_MISSING"
 
+    # Precondiciones del RCC: dos bloques de variables distintos (S11)
+    #
+    # Es un código **propio** y no una reutilización de ``E_UNKNOWN_BLOCK``:
+    # aquel es 404 y habla de un archivo que no existe en el disco, y esto
+    # es 422 y habla de una configuración de modelo inválida.
+    E_RCC_BLOCKS_INVALID = "E_RCC_BLOCKS_INVALID"
+
     # Precondiciones de la paleta de las figuras (S7.1, S12.2)
     E_INVALID_COLOR = "E_INVALID_COLOR"
     E_INVALID_COLORMAP = "E_INVALID_COLORMAP"
@@ -166,6 +173,7 @@ HTTP_STATUS_BY_CODE: dict[ErrorCode, int] = {
     ErrorCode.E_JOB_NOT_FOUND: 404,
     ErrorCode.E_MODEL_UNKNOWN: 422,
     ErrorCode.E_TARGET_COLUMN_MISSING: 422,
+    ErrorCode.E_RCC_BLOCKS_INVALID: 422,
     ErrorCode.E_INVALID_COLOR: 422,
     ErrorCode.E_INVALID_COLORMAP: 422,
     ErrorCode.E_TARGET_NOT_SET: 404,

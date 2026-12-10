@@ -522,6 +522,9 @@ export function installApiMock(options: InstallApiMockOptions = {}) {
       blocks: nombres,
       n_components: 2,
       explained_variance_ratio: [0.61, 0.24],
+      // Las correlaciones canónicas las reporta el RCC: el contrato las
+      // declara y el mock tiene que servirlas.
+      canonical_correlations: modeloPedido === 'RCC' ? [0.87, 0.56] : null,
       scores: { [primerBloque]: [[0.12, -0.3], [0.4, 0.2]] },
       loadings: {
         [primerBloque]: [

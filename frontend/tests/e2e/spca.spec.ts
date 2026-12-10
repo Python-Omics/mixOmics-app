@@ -288,7 +288,7 @@ test.describe('sPCA en la pantalla de configuración', () => {
     const opciones = page
       .getByRole('radiogroup', { name: es['model.typeLabel'] })
       .getByRole('radio');
-    await expect(opciones).toHaveCount(6);
+    await expect(opciones).toHaveCount(7);
     await expect(opciones.nth(3)).toHaveAttribute('value', 'sPCA');
 
     await page.getByRole('radio', { name: 'sPCA' }).check();

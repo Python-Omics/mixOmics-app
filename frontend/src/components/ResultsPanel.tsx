@@ -47,6 +47,8 @@ const FIGURE_KIND_KEYS: Record<FigureKind, MessageKey> = {
   heatmap: 'results.figureKind.heatmap',
   network: 'results.figureKind.network',
   variables: 'results.figureKind.variables',
+  correlations: 'results.figureKind.correlations',
+  arrow: 'results.figureKind.arrow',
 };
 
 /**
@@ -1294,6 +1296,31 @@ export function ResultsPanel({ result, jobId }: Props) {
             </h3>
             <ul className="text-sm text-slate-700 space-y-1">
               {result.explained_variance_ratio.map((valor, indice) => (
+                <li key={indice} className="flex gap-3">
+                  <span className="text-slate-500">
+                    {t('biomarkers.component', { component: indice + 1 })}
+                  </span>
+                  <span className="font-mono">{valor.toFixed(4)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+      {result.canonical_correlations &&
+        result.canonical_correlations.length > 0 && (
+          <section
+            className="card p-6 space-y-2"
+            aria-labelledby="results-canonical-title"
+          >
+            <h3
+              id="results-canonical-title"
+              className="text-sm font-semibold text-pharma-700"
+            >
+              {t('results.canonicalTitle')}
+            </h3>
+            <ul className="text-sm text-slate-700 space-y-1">
+              {result.canonical_correlations.map((valor, indice) => (
                 <li key={indice} className="flex gap-3">
                   <span className="text-slate-500">
                     {t('biomarkers.component', { component: indice + 1 })}
